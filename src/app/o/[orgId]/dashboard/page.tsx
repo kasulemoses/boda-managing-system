@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useOrg } from "@/components/auth/org-provider";
+import { InstallPrompt } from "@/components/pwa/install-prompt";
 import { Card } from "@/components/ui/misc";
 import { useTodayStats } from "@/lib/data/use-dashboard";
 import { useMyShift, usePendingApprovals } from "@/lib/data/use-money";
@@ -68,6 +69,8 @@ export default function DashboardPage() {
       <title>{`Home · ${org.name}`}</title>
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Hello, {firstName}</h1>
       <p className="mt-1 text-muted">Here&apos;s {org.name} today.</p>
+
+      <InstallPrompt />
 
       {(pendingApprovals?.length ?? 0) > 0 && (
         <Link

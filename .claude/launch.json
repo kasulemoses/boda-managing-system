@@ -23,6 +23,12 @@
         "3005"
       ],
       "port": 3005
+    },
+    {
+      "name": "parkezzy-prod-emulator",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["next", "start", "-p", "3007"],
+      "port": 3007
     }
   ]
 }

@@ -188,6 +188,18 @@ service cloud.firestore {
         && get(shift).data.status == 'open';
     }
 
+    function isValidBranch() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name', 'location', 'capacity', 'ticketPrefix', 'active',
+                               'createdAt', 'updatedAt'])
+        && isNonEmptyString(d.name, 80)
+        && isOptionalText(d.get('location', null), 120)
+        && (d.get('capacity', null) == null
+            || (d.capacity is int && d.capacity >= 1 && d.capacity <= 100000))
+        && d.ticketPrefix is string && d.ticketPrefix.matches('^[A-Z]{1,3}$')
+        && d.active is bool;
+    }
+
     function isFlagged(orgId, plateKey) {
       let bike = /databases/$(database)/documents/organizations/$(orgId)/motorcycles/$(plateKey);
       return exists(bike) && get(bike).data.watchlist.flagged == true;
@@ -365,9 +377,19 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && isAdminAfter(orgId);
 
+      // Currency and time zone are fixed once set (prices and history depend on them).
       allow update: if hasRole(orgId, ['admin'])
         && onlyChanges(['name', 'phone', 'settings', 'updatedAt'])
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && isNonEmptyString(request.resource.data.name, 80)
+        && isOptionalPhone(request.resource.data.get('phone', null))
+        && request.resource.data.settings is map
+        && request.resource.data.settings.get('currency', null)
+            == resource.data.settings.get('currency', null)
+        && request.resource.data.settings.get('timezone', null)
+            == resource.data.settings.get('timezone', null)
+        && request.resource.data.settings.get('allowCreditRelease', true) is bool
+        && isOptionalText(request.resource.data.settings.get('receiptFooter', null), 200);
 
       allow delete: if false;
 
@@ -410,13 +432,12 @@ service cloud.firestore {
       match /branches/{branchId} {
         allow read: if isActiveMember(orgId);
         allow create: if isAdminAfter(orgId)
-          && isNonEmptyString(request.resource.data.name, 80)
-          && request.resource.data.ticketPrefix is string
-          && request.resource.data.active is bool;
+          && isValidBranch()
+          && request.resource.data.createdAt == request.time;
         allow update: if hasRole(orgId, ['admin'])
-          && isNonEmptyString(request.resource.data.name, 80)
-          && request.resource.data.ticketPrefix is string
-          && request.resource.data.active is bool;
+          && isValidBranch()
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time;
         allow delete: if false; // deactivate instead (active = false)
       }
 

@@ -330,12 +330,109 @@ describe("members: admins and staff", () => {
 });
 
 describe("branches", () => {
+  const branch = (overrides: Record<string, unknown> = {}) => ({
+    name: "Ntinda",
+    location: null,
+    capacity: 80,
+    ticketPrefix: "N",
+    active: true,
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+  const ref = (uid: string, id: string) => doc(as(uid), `organizations/${ORG}/branches/${id}`);
+
   it("only admins add branches, and none can be deleted", async () => {
-    const branch = { name: "Ntinda", ticketPrefix: "N", active: true };
-    await assertSucceeds(setDoc(doc(as("admin"), `organizations/${ORG}/branches/b2`), branch));
-    await assertFails(setDoc(doc(as("manager"), `organizations/${ORG}/branches/b3`), branch));
-    await assertFails(setDoc(doc(as("staff"), `organizations/${ORG}/branches/b3`), branch));
-    await assertFails(deleteDoc(doc(as("admin"), `organizations/${ORG}/branches/b1`)));
+    await assertSucceeds(setDoc(ref("admin", "b2"), branch()));
+    await assertFails(setDoc(ref("manager", "b3"), branch()));
+    await assertFails(setDoc(ref("staff", "b3"), branch()));
+    await assertFails(deleteDoc(ref("admin", "b1")));
+  });
+
+  it.each([
+    ["a lowercase prefix", { ticketPrefix: "n" }],
+    ["a long prefix", { ticketPrefix: "NTND" }],
+    ["zero capacity", { capacity: 0 }],
+    ["an extra field", { manager: "x" }],
+  ])("rejects a branch with %s", async (_label, change) => {
+    await assertFails(setDoc(ref("admin", "b4"), branch(change)));
+  });
+
+  it("admins edit and deactivate branches", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `organizations/${ORG}/branches/b5`), {
+        ...branch(),
+        createdAt: new Date("2026-01-01"),
+      });
+    });
+    const edit = (uid: string, change: Record<string, unknown>) =>
+      updateDoc(ref(uid, "b5"), { ...change, updatedAt: serverTimestamp() });
+    await assertSucceeds(edit("admin", { name: "Ntinda Stage", ticketPrefix: "NT" }));
+    await assertSucceeds(edit("admin", { active: false }));
+    await assertFails(edit("manager", { active: true }));
+    await assertFails(edit("admin", { createdAt: new Date() }));
+  });
+});
+
+describe("organisation edits", () => {
+  async function seedSettings() {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), `organizations/${ORG}`), {
+        settings: {
+          currency: "UGX",
+          timezone: "Africa/Kampala",
+          allowCreditRelease: true,
+          receiptFooter: "Thanks",
+        },
+      });
+    });
+  }
+  const edit = (uid: string, change: Record<string, unknown>) =>
+    updateDoc(doc(as(uid), `organizations/${ORG}`), { ...change, updatedAt: serverTimestamp() });
+
+  it("admin can change name, phone, credit setting and receipt footer", async () => {
+    await seedSettings();
+    await assertSucceeds(
+      edit("admin", {
+        name: "Kasule Parking Ltd",
+        phone: "256772123456",
+        settings: {
+          currency: "UGX",
+          timezone: "Africa/Kampala",
+          allowCreditRelease: false,
+          receiptFooter: "Webale nnyo!",
+        },
+      }),
+    );
+  });
+
+  it("currency and time zone can't be changed", async () => {
+    await seedSettings();
+    await assertFails(
+      edit("admin", {
+        settings: {
+          currency: "KES",
+          timezone: "Africa/Kampala",
+          allowCreditRelease: true,
+          receiptFooter: "",
+        },
+      }),
+    );
+    await assertFails(
+      edit("admin", {
+        settings: {
+          currency: "UGX",
+          timezone: "Africa/Nairobi",
+          allowCreditRelease: true,
+          receiptFooter: "",
+        },
+      }),
+    );
+  });
+
+  it("rejects a bad phone or empty name", async () => {
+    await seedSettings();
+    await assertFails(edit("admin", { phone: "123" }));
+    await assertFails(edit("admin", { name: "" }));
   });
 });
 

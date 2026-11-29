@@ -2,14 +2,23 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "ParkEzzy",
+    id: "/",
+    name: "ParkEzzy — Boda parking",
     short_name: "ParkEzzy",
-    description: "Boda boda parking management",
-    start_url: "/login",
+    description: "Boda boda parking management: bikes in and out, payments, shifts and reports.",
+    start_url: "/start",
+    scope: "/",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#f6f7f5",
+    background_color: "#0d1410",
     theme_color: "#0f7a45",
-    icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
+    categories: ["business", "productivity"],
+    icons: [
+      { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/icon-maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
+      { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+    ],
   };
 }
