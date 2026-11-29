@@ -9,12 +9,17 @@ import { resolve } from "node:path";
 import {
   addDoc,
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
+  writeBatch,
 } from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
@@ -36,38 +41,142 @@ afterAll(async () => {
   await env?.cleanup();
 });
 
+function memberData(uid: string, role: string, status = "active", createdBy = "admin") {
+  return {
+    uid,
+    orgId: ORG,
+    role,
+    status,
+    displayName: uid,
+    email: null,
+    phone: null,
+    loginType: "phone",
+    branchIds: [],
+    createdBy,
+  };
+}
+
 beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(doc(db, `organizations/${ORG}`), { name: "Kasule Parking", settings: {} });
-    await setDoc(doc(db, `organizations/${ORG}/members/owner`), {
-      role: "owner",
-      status: "active",
+    await setDoc(doc(db, `organizations/${ORG}`), {
+      name: "Kasule Parking",
+      plan: "free",
+      createdBy: "admin",
+      settings: {},
     });
-    await setDoc(doc(db, `organizations/${ORG}/members/staff`), {
-      role: "attendant",
-      status: "active",
-    });
-    await setDoc(doc(db, `organizations/${ORG}/members/gone`), {
-      role: "attendant",
-      status: "disabled",
-    });
+    await setDoc(doc(db, `organizations/${ORG}/members/admin`), memberData("admin", "admin"));
+    await setDoc(doc(db, `organizations/${ORG}/members/manager`), memberData("manager", "manager"));
+    await setDoc(doc(db, `organizations/${ORG}/members/staff`), memberData("staff", "staff"));
+    await setDoc(
+      doc(db, `organizations/${ORG}/members/gone`),
+      memberData("gone", "staff", "disabled"),
+    );
     await setDoc(doc(db, `organizations/${ORG}/branches/b1`), {
       name: "Kireka",
       ticketPrefix: "K",
       active: true,
     });
-    await setDoc(doc(db, `organizations/${ORG}/auditLogs/l1`), { action: "x", actorId: "owner" });
-    await setDoc(doc(db, "users/owner"), { orgIds: [ORG] });
+    await setDoc(doc(db, `organizations/${ORG}/auditLogs/l1`), { action: "x", actorId: "admin" });
   });
 });
 
 const as = (uid: string) => env.authenticatedContext(uid).firestore();
 
-describe("organization isolation", () => {
-  it("active members can read their org", async () => {
-    await assertSucceeds(getDoc(doc(as("owner"), `organizations/${ORG}`)));
+/** The onboarding batch the app sends when someone creates a parking. */
+function onboardingBatch(
+  db: ReturnType<typeof as>,
+  uid: string,
+  orgId: string,
+  overrides: Record<string, unknown> = {},
+) {
+  // The test SDK returns a compat Firestore; the modular helpers accept it at runtime.
+  const batch = writeBatch(db as never);
+  batch.set(doc(db, `organizations/${orgId}`), {
+    name: "New Parking",
+    phone: null,
+    plan: "free",
+    settings: {},
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+  batch.set(doc(db, `organizations/${orgId}/members/${uid}`), {
+    uid,
+    orgId,
+    role: "admin",
+    status: "active",
+    displayName: "New Admin",
+    email: "new@example.com",
+    phone: null,
+    loginType: "email",
+    branchIds: ["b"],
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, `organizations/${orgId}/branches/b`), {
+    name: "Main",
+    location: null,
+    capacity: null,
+    ticketPrefix: "M",
+    active: true,
+    createdAt: serverTimestamp(),
+  });
+  batch.set(doc(db, `organizations/${orgId}/auditLogs/a`), {
+    actorId: uid,
+    actorName: "New Admin",
+    action: "organization.created",
+    at: serverTimestamp(),
+  });
+  batch.set(doc(db, `users/${uid}`), {
+    displayName: "New Admin",
+    email: "new@example.com",
+    defaultOrgId: orgId,
+    updatedAt: serverTimestamp(),
+  });
+  return batch;
+}
+
+describe("creating a parking (onboarding)", () => {
+  it("a new user can create a parking with themselves as admin", async () => {
+    await assertSucceeds(onboardingBatch(as("newbie"), "newbie", "org2").commit());
+  });
+
+  it("cannot create a parking on behalf of someone else", async () => {
+    await assertFails(
+      onboardingBatch(as("newbie"), "newbie", "org2", { createdBy: "someone" }).commit(),
+    );
+  });
+
+  it("cannot create a parking without becoming its admin in the same batch", async () => {
+    const db = as("newbie");
+    await assertFails(
+      setDoc(doc(db, "organizations/org3"), {
+        name: "Solo",
+        plan: "free",
+        createdBy: "newbie",
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  it("cannot sneak into an existing parking as admin", async () => {
+    const db = as("intruder");
+    await assertFails(
+      setDoc(doc(db, `organizations/${ORG}/members/intruder`), {
+        ...memberData("intruder", "admin", "active", "intruder"),
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+});
+
+describe("organisation isolation", () => {
+  it("active members can read their parking", async () => {
+    await assertSucceeds(getDoc(doc(as("admin"), `organizations/${ORG}`)));
     await assertSucceeds(getDoc(doc(as("staff"), `organizations/${ORG}`)));
   });
 
@@ -79,62 +188,142 @@ describe("organization isolation", () => {
     await assertFails(getDoc(doc(as("gone"), `organizations/${ORG}`)));
   });
 
-  it("nobody can create or delete organizations from the client", async () => {
-    await assertFails(setDoc(doc(as("owner"), "organizations/new"), { name: "x" }));
-    await assertFails(deleteDoc(doc(as("owner"), `organizations/${ORG}`)));
+  it("nobody can delete a parking", async () => {
+    await assertFails(deleteDoc(doc(as("admin"), `organizations/${ORG}`)));
   });
 });
 
-describe("organization settings", () => {
-  it("owner can rename the org", async () => {
+describe("organisation settings", () => {
+  it("admin can rename the parking", async () => {
     await assertSucceeds(
-      updateDoc(doc(as("owner"), `organizations/${ORG}`), {
+      updateDoc(doc(as("admin"), `organizations/${ORG}`), {
         name: "New name",
         updatedAt: serverTimestamp(),
       }),
     );
   });
 
-  it("owner cannot change protected fields", async () => {
+  it("admin cannot change protected fields", async () => {
     await assertFails(
-      updateDoc(doc(as("owner"), `organizations/${ORG}`), {
+      updateDoc(doc(as("admin"), `organizations/${ORG}`), {
         plan: "pro",
         updatedAt: serverTimestamp(),
       }),
     );
   });
 
-  it("attendant cannot edit settings", async () => {
+  it("managers and staff cannot edit settings", async () => {
+    for (const uid of ["manager", "staff"]) {
+      await assertFails(
+        updateDoc(doc(as(uid), `organizations/${ORG}`), {
+          name: "Hacked",
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    }
+  });
+});
+
+describe("members: admins and staff", () => {
+  const newStaff = () => ({
+    ...memberData("newstaff", "staff", "active", "admin"),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  it("everyone can find their own memberships with a collection-group query", async () => {
+    const q = (uid: string) => query(collectionGroup(as(uid), "members"), where("uid", "==", uid));
+    await assertSucceeds(getDocs(q("staff")));
+    await assertSucceeds(getDocs(q("gone"))); // disabled staff see why they're locked out
+    await assertSucceeds(getDocs(q("stranger")));
+  });
+
+  it("nobody can list other people's memberships across parkings", async () => {
+    await assertFails(getDocs(query(collectionGroup(as("stranger"), "members"))));
     await assertFails(
-      updateDoc(doc(as("staff"), `organizations/${ORG}`), {
-        name: "Hacked",
+      getDocs(query(collectionGroup(as("stranger"), "members"), where("uid", "==", "admin"))),
+    );
+  });
+
+  it("members see the staff list; outsiders don't", async () => {
+    await assertSucceeds(getDocs(collection(as("staff"), `organizations/${ORG}/members`)));
+    await assertFails(getDocs(collection(as("stranger"), `organizations/${ORG}/members`)));
+  });
+
+  it("admin can add staff", async () => {
+    await assertSucceeds(
+      setDoc(doc(as("admin"), `organizations/${ORG}/members/newstaff`), newStaff()),
+    );
+  });
+
+  it("admin cannot add a member with an invalid role", async () => {
+    await assertFails(
+      setDoc(doc(as("admin"), `organizations/${ORG}/members/newstaff`), {
+        ...newStaff(),
+        role: "superuser",
+      }),
+    );
+  });
+
+  it("managers, staff and disabled admins cannot add members", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(
+        doc(ctx.firestore(), `organizations/${ORG}/members/exadmin`),
+        memberData("exadmin", "admin", "disabled"),
+      );
+    });
+    for (const uid of ["manager", "staff", "exadmin"]) {
+      await assertFails(
+        setDoc(doc(as(uid), `organizations/${ORG}/members/newstaff`), {
+          ...newStaff(),
+          createdBy: uid,
+        }),
+      );
+    }
+  });
+
+  it("admin can change a staff member's role and disable them", async () => {
+    const ref = doc(as("admin"), `organizations/${ORG}/members/staff`);
+    await assertSucceeds(updateDoc(ref, { role: "manager", updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(ref, { status: "disabled", updatedAt: serverTimestamp() }));
+  });
+
+  it("admin cannot change their own membership", async () => {
+    await assertFails(
+      updateDoc(doc(as("admin"), `organizations/${ORG}/members/admin`), {
+        status: "disabled",
         updatedAt: serverTimestamp(),
       }),
     );
   });
-});
 
-describe("members", () => {
-  it("members can see the staff list but nobody writes it from the client", async () => {
-    await assertSucceeds(getDoc(doc(as("staff"), `organizations/${ORG}/members/owner`)));
+  it("staff cannot promote themselves or others", async () => {
     await assertFails(
-      setDoc(doc(as("owner"), `organizations/${ORG}/members/new`), {
-        role: "owner",
-        status: "active",
+      updateDoc(doc(as("staff"), `organizations/${ORG}/members/staff`), {
+        role: "admin",
+        updatedAt: serverTimestamp(),
       }),
     );
     await assertFails(
-      updateDoc(doc(as("staff"), `organizations/${ORG}/members/staff`), { role: "owner" }),
+      updateDoc(doc(as("manager"), `organizations/${ORG}/members/staff`), {
+        role: "admin",
+        updatedAt: serverTimestamp(),
+      }),
     );
+  });
+
+  it("members can never be deleted (disable instead)", async () => {
+    await assertFails(deleteDoc(doc(as("admin"), `organizations/${ORG}/members/staff`)));
   });
 });
 
 describe("branches", () => {
-  it("only the owner can add branches, and none can be deleted", async () => {
+  it("only admins add branches, and none can be deleted", async () => {
     const branch = { name: "Ntinda", ticketPrefix: "N", active: true };
-    await assertSucceeds(setDoc(doc(as("owner"), `organizations/${ORG}/branches/b2`), branch));
+    await assertSucceeds(setDoc(doc(as("admin"), `organizations/${ORG}/branches/b2`), branch));
+    await assertFails(setDoc(doc(as("manager"), `organizations/${ORG}/branches/b3`), branch));
     await assertFails(setDoc(doc(as("staff"), `organizations/${ORG}/branches/b3`), branch));
-    await assertFails(deleteDoc(doc(as("owner"), `organizations/${ORG}/branches/b1`)));
+    await assertFails(deleteDoc(doc(as("admin"), `organizations/${ORG}/branches/b1`)));
   });
 });
 
@@ -142,25 +331,34 @@ describe("audit log", () => {
   it("members append entries as themselves only", async () => {
     const logs = collection(as("staff"), `organizations/${ORG}/auditLogs`);
     await assertSucceeds(addDoc(logs, { actorId: "staff", action: "test", at: serverTimestamp() }));
-    await assertFails(addDoc(logs, { actorId: "owner", action: "test", at: serverTimestamp() }));
+    await assertFails(addDoc(logs, { actorId: "admin", action: "test", at: serverTimestamp() }));
+  });
+
+  it("disabled staff cannot write entries", async () => {
+    const logs = collection(as("gone"), `organizations/${ORG}/auditLogs`);
+    await assertFails(addDoc(logs, { actorId: "gone", action: "test", at: serverTimestamp() }));
   });
 
   it("entries can never be edited or deleted", async () => {
-    const entry = doc(as("owner"), `organizations/${ORG}/auditLogs/l1`);
+    const entry = doc(as("admin"), `organizations/${ORG}/auditLogs/l1`);
     await assertFails(updateDoc(entry, { action: "changed" }));
     await assertFails(deleteDoc(entry));
   });
 
-  it("attendants cannot read the audit log", async () => {
+  it("staff cannot read the audit log; admins and managers can", async () => {
     await assertFails(getDoc(doc(as("staff"), `organizations/${ORG}/auditLogs/l1`)));
-    await assertSucceeds(getDoc(doc(as("owner"), `organizations/${ORG}/auditLogs/l1`)));
+    await assertSucceeds(getDoc(doc(as("manager"), `organizations/${ORG}/auditLogs/l1`)));
+    await assertSucceeds(getDoc(doc(as("admin"), `organizations/${ORG}/auditLogs/l1`)));
   });
 });
 
 describe("user profiles", () => {
-  it("users read only their own profile and never write it", async () => {
-    await assertSucceeds(getDoc(doc(as("owner"), "users/owner")));
-    await assertFails(getDoc(doc(as("staff"), "users/owner")));
-    await assertFails(setDoc(doc(as("owner"), "users/owner"), { orgIds: ["other"] }));
+  it("users manage only their own profile, with allowed fields only", async () => {
+    const own = doc(as("staff"), "users/staff");
+    await assertSucceeds(setDoc(own, { displayName: "Me", updatedAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(own));
+    await assertFails(setDoc(own, { displayName: "Me", role: "admin" }));
+    await assertFails(getDoc(doc(as("staff"), "users/admin")));
+    await assertFails(setDoc(doc(as("staff"), "users/admin"), { displayName: "x" }));
   });
 });

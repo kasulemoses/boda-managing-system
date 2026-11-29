@@ -1,6 +1,6 @@
 # Boda Boda Parking Management System — Product & Technical Plan
 
-> Status: v0.2 (2026-11-29) — owner decisions recorded in §7 — for discussion before we write code.
+> Status: v0.3 (2026-11-29). Owner decisions are in §7. Phase 0 is built; the app uses the Firebase client SDK only.
 > Stack: Next.js (App Router) · TypeScript · Tailwind CSS · Firebase Auth · Cloud Firestore · Firebase Storage
 > Product name: **ParkEzzy**
 
@@ -36,9 +36,9 @@ the first one; other parkings can sign up later.
 | Role                                 | Who                     | Can do                                                                                                                                     |
 | ------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Platform Admin**                   | Us (software owner)     | Manage all organizations, subscriptions, support. Not visible to parkings.                                                                 |
-| **Owner**                            | Parking owner (you)     | Everything in their org: branches, staff, prices, reports, approve voids/refunds/discounts, see all money.                                 |
+| **Admin**                            | Parking owner (you)     | Everything in their org: branches, staff, prices, reports, approve voids/refunds/discounts, see all money.                                 |
 | **Manager** _(optional)_             | Supervisor at a branch  | Day-to-day ops + approve some actions, close shifts, see branch reports.                                                                   |
-| **Attendant / Staff**                | Gate staff, guards      | Check-in, check-out, take payments, register customers, open/close own shift. **Cannot delete, edit prices, or see business-wide totals.** |
+| **Staff**                            | Gate staff, guards      | Check-in, check-out, take payments, register customers, open/close own shift. **Cannot delete, edit prices, or see business-wide totals.** |
 | **Customer (rider)** _(later phase)_ | Boda rider / bike owner | Receive SMS tickets/receipts; later: view history, balance, buy monthly pass.                                                              |
 
 Principle: **staff can create, never destroy.** Mistakes are fixed by a _void request_
@@ -197,10 +197,10 @@ Push/in-app notification: "Peter requests void of ticket A-0142 (reason: wrong p
 - **Next.js (latest, App Router)**, React Server Components where useful, **Server Actions / Route Handlers** for privileged writes.
 - **TypeScript** strict mode; **Zod** for validating every form and server input (shared schemas client+server).
 - **Tailwind CSS** + a small component kit (shadcn/ui style, Radix primitives) for accessible inputs/dialogs.
-- **Firebase Auth**: email+password for owners; **phone OTP** for staff (most staff have phones, not email). Roles + orgId stored as **custom claims**.
+- **Firebase Auth**: email + password for admins. Staff sign in with **phone number + password**, which the app maps to an internal login email, so there are no SMS costs. Roles are stored in `organizations/{orgId}/members/{uid}`, not in custom claims.
 - **Cloud Firestore**: primary database, offline persistence enabled on the client.
 - **Firebase Storage**: rider/bike/condition photos (compressed client-side).
-- **firebase-admin** on the server (Next.js server code) for: setting claims, closing shifts, approving voids, computing totals.
+- **Client SDK only (owner decision, 2026-11-29)**: the browser reads and writes Firestore directly, and there is **no Admin SDK and no service-account key**. Firestore Security Rules are the only enforcement layer. Anything that must never be trusted to a phone (for example, a cross-device ticket counter or a scheduled job) can later move to Cloud Functions without changing the data model.
 - **Cloud Functions (P2)**: scheduled jobs (overstay/abandoned flags, daily summary SMS, pass expiry), aggregates.
 - **Hosting**: Vercel or Firebase App Hosting (both support Next.js App Router).
 - **Testing**: Vitest (fee calculator & rules — the most critical logic), Firebase Emulator Suite for security-rules tests, Playwright for main flows.
@@ -277,13 +277,15 @@ Sequential numbers need a server transaction, which fails offline. Plan:
 - Online: server action increments `counters/…` → `A-0142`.
 - Offline: device issues a provisional code `A-<deviceCode>-<seq>`; the **physical tag number** is the primary handle at the gate anyway, so operations never block.
 
-### 5.5 Security model (as built in Phase 0)
+### 5.5 Security model (as built)
 
-- **Sessions:** the browser signs in with Firebase Auth. Its ID token is exchanged at `POST /api/auth/session` for an httpOnly `__session` cookie that lasts 5 days. Every server render and Server Action verifies the cookie, including revocation, in `src/lib/auth/dal.ts`.
-- **Membership, not custom claims:** the rules read `organizations/{orgId}/members/{uid}` on each request. Disabling a staff member therefore takes effect **immediately**, with no one-hour token delay, at the cost of one extra document read per request.
-- **What staff can do in the rules:** attendants may **create** sessions and payments but **cannot update amounts or delete**. `auditLogs` are create-only, and must be written as yourself with the server time. Prices, staff and settings are owner-only. Members and organisations are written only by the server.
-- **Server-only actions:** money-critical work (closing shifts, approving voids, refunds and credit release, adjusting balances, managing staff) runs only in server code with firebase-admin. The server recomputes totals instead of trusting the client.
-- **Tests:** the rules are covered by tests that run against the Firestore emulator (`npm run test:rules`), and CI runs them on every push.
+- **Sign-in:** Firebase Auth runs in the browser. Pages under `/o/[orgId]` are guarded on the client by `OrgProvider`, which requires an **active** membership in that parking.
+- **Roles live in `members`:** `organizations/{orgId}/members/{uid}` stores `role` (admin, manager or staff) and `status` (active or disabled). The rules read it on every request, so disabling someone locks them out immediately. Each person finds their own parkings with a collection-group query (`members` where `uid == me`).
+- **Creating a parking:** a single batch writes the organisation, its founding admin member, the first branch, the user profile and an audit entry. The rules accept this only when the creator is making themselves admin of a brand-new organisation.
+- **Adding staff:** an admin creates a phone + password login using a second, in-memory Auth instance, so the admin stays signed in, then writes the staff member's `members` document. Only active admins can add members or change a role or status. Nobody can change their own membership, so a parking always keeps at least one admin. Members are never deleted, only disabled.
+- **What staff can do:** staff may **create** records but **cannot change amounts or delete**. `auditLogs` are create-only and must be written as yourself with the server time. Prices, staff and settings are admin-only.
+- **Known limits of client-only:** an admin cannot reset a staff member's password; they disable the account and add the person again with a new phone number. Money totals must be designed so that the rules can validate them (for example, payments are append-only records and totals are derived from them).
+- **Tests:** `npm run test:rules` covers every rule against the emulator, and CI runs it on every push.
 
 ### 5.6 Fee engine (heart of the system)
 
@@ -333,9 +335,9 @@ portal · loyalty · staff attendance & payroll · platform admin console · ana
 | **Pricing**            | Flat night rate, **amount and night hours fully configurable by the owner**          | No hard-coded prices or times. Owner sets amount, night start/end, grace period per vehicle category in Settings → Rates. Day, hourly and pass rates use the same engine, so they can be switched on later without code changes.            |
 | **Tokens**             | Paper slips today                                                                    | P1: system issues a short **ticket number** for the staff to write on the slip (or read from the screen). P2: printable/SMS ticket with QR so paper slips can be dropped. Lost slip → lost-ticket flow (phone verification + optional fee). |
 | **Debts**              | **Owner approval needed** to release an unpaid bike                                  | Unpaid check-out creates an _approval request_ ("release on credit"); bike stays "awaiting approval" until the owner approves on their phone; approved amount becomes a customer debt shown on every future check-in.                       |
-| **Devices**            | Staff will use smartphones (own or owner-bought); a shared tablet must also work     | Mobile-first responsive UI that also works on a tablet. Staff log in personally (phone OTP or PIN), so on a **shared device** there is a quick **switch-user** so every action is attributed to the right person.                           |
+| **Devices**            | Staff will use smartphones (own or owner-bought); a shared tablet must also work     | Mobile-first responsive UI that also works on a tablet. Staff log in personally with phone number + password, so on a **shared device** there is a quick **switch-user** so every action is attributed to the right person.                 |
 | **Rider info**         | Name & phone, **NIN**, **photo**, **next of kin**, **bike owner** (if not the rider) | Name + phone + plate required; NIN, photos, next of kin, bike owner captured in P1 forms (optional fields so check-in is never blocked). Photos therefore move from P2 into **P1**. NIN visible only to owner/manager.                      |
-| **Firebase**           | Project already created                                                              | Owner pastes the web config into `.env.local` (template will be provided as `.env.example`); service-account key for server code stored only in env vars, never committed.                                                                  |
+| **Firebase**           | Project already created                                                              | Project **BPMS** (`bpms-11fd4`), web app **BodaParkEzzy**. Only the public web config goes in `.env.local`; **no admin/service-account key** (client SDK only).                                                                             |
 | **Country / currency** | Uganda / UGX (assumed default)                                                       | Currency and time zone (Africa/Kampala) are org settings so other countries can use it.                                                                                                                                                     |
 
 Still open (not blocking Phase 0): SMS budget for Phase 2, logo/colours.

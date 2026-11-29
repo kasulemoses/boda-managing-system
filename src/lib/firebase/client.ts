@@ -1,7 +1,13 @@
 "use client";
 
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import { connectAuthEmulator, getAuth, type Auth } from "firebase/auth";
+import {
+  connectAuthEmulator,
+  getAuth,
+  inMemoryPersistence,
+  initializeAuth,
+  type Auth,
+} from "firebase/auth";
 import {
   connectFirestoreEmulator,
   getFirestore,
@@ -23,7 +29,9 @@ type ClientFirebase = {
 let instance: ClientFirebase | null = null;
 
 /**
- * Lazily initialise the Firebase client SDK in the browser.
+ * Lazily initialise the Firebase client SDK in the browser. This is the only
+ * way the app talks to Firebase — there is no Admin SDK or backend server;
+ * Firestore Security Rules protect every read and write.
  *
  * Firestore uses a persistent IndexedDB cache so the gate keeps working with
  * no network: writes queue locally and sync when the phone is back online.
@@ -36,7 +44,7 @@ export function getClientFirebase(): ClientFirebase {
   }
   assertFirebaseConfig();
 
-  const alreadyInitialised = getApps().length > 0;
+  const alreadyInitialised = getApps().some((a) => a.name === "[DEFAULT]");
   const app = alreadyInitialised ? getApp() : initializeApp(firebaseConfig);
 
   const auth = getAuth(app);
@@ -57,4 +65,27 @@ export function getClientFirebase(): ClientFirebase {
 
   instance = { app, auth, db, storage };
   return instance;
+}
+
+let secondaryAuth: Auth | null = null;
+
+/**
+ * A second, in-memory Auth instance used only to create staff accounts.
+ * Creating a user with the main instance would sign the admin out and sign
+ * the new staff member in; this one keeps the admin's session untouched.
+ */
+export function getStaffCreatorAuth(): Auth {
+  if (secondaryAuth) return secondaryAuth;
+  getClientFirebase();
+  const existing = getApps().find((a) => a.name === "staff-creator");
+  const app = existing ?? initializeApp(firebaseConfig, "staff-creator");
+  secondaryAuth = existing
+    ? getAuth(app)
+    : initializeAuth(app, { persistence: inMemoryPersistence });
+  if (useEmulators && !existing) {
+    connectAuthEmulator(secondaryAuth, `http://127.0.0.1:${EMULATOR_PORTS.auth}`, {
+      disableWarnings: true,
+    });
+  }
+  return secondaryAuth;
 }

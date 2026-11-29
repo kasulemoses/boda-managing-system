@@ -23,19 +23,18 @@ Open http://localhost:3000.
 
 ### Connect your Firebase project
 
+ParkEzzy uses **only the Firebase client SDK**: no Admin SDK and no service-account key.
+
 1. Firebase console → **Project settings → Your apps → Web app**: copy the config values into
    the `NEXT_PUBLIC_FIREBASE_*` variables in `.env.local`.
-2. **Project settings → Service accounts → Generate new private key**: copy `client_email` into
-   `FIREBASE_ADMIN_CLIENT_EMAIL` and `private_key` into `FIREBASE_ADMIN_PRIVATE_KEY` (one line,
-   in double quotes, keep the `\n`s). Never commit this key.
-3. **Authentication → Sign-in method**: enable **Email/Password**.
-4. **Firestore Database**: create the database (production mode), region close to your users
-   (e.g. `africa-south1` or `europe-west1`).
-5. Point the Firebase CLI at your project and deploy the security rules:
+2. **Authentication → Get started → Sign-in method**: enable **Email/Password**.
+3. **Firestore Database**: create the database in production mode. Pick a location close to your
+   users (for example `africa-south1`); it can't be changed later.
+4. Check the setup, then deploy the security rules and indexes:
    ```bash
+   npm run check:firebase
    npx firebase login
-   npx firebase use --add        # choose your project, alias "default"
-   npx firebase deploy --only firestore:rules,firestore:indexes,storage
+   npm run deploy:rules
    ```
 
 ### Develop offline with the emulators (no real project needed)
@@ -68,29 +67,31 @@ npm run dev
 src/
   app/
     page.tsx                 landing page
-    login/                   sign in / owner sign up
+    login/                   sign in (email or phone) / admin sign up
+    start/                   sends each person to their parking after sign-in
     onboarding/              create a parking (organisation + first branch)
-    o/[orgId]/               the app, per organisation (dashboard, yard, check-in, riders, settings)
-    api/auth/session/        exchanges a Firebase ID token for an httpOnly session cookie
-  components/                ui/ (buttons, fields…) and layout/ (responsive app shell)
+    o/[orgId]/               the app, per organisation (dashboard, yard, check-in, riders, staff, settings)
+  components/                auth/ (auth + org providers), ui/ (buttons, fields…), layout/ (responsive app shell)
   lib/
-    auth/                    roles & permissions, server data-access layer, client session helpers
-    firebase/                client SDK (offline cache) and Admin SDK
+    auth/                    roles & permissions, phone-login identity, sign-in helpers
+    data/                    Firestore reads/writes (create parking, add staff, change roles)
+    firebase/                client SDK (offline cache)
     validation/              Zod schemas shared by forms and server actions
-  proxy.ts                   redirects signed-out visitors away from app pages
 firestore.rules              tenant isolation + role checks (tested in tests/rules)
 storage.rules                photo uploads, members only, images ≤ 2 MB
 ```
 
 ## How security works
 
-- Signing in with Firebase Auth gives the browser an ID token. The server swaps it for an
-  httpOnly `__session` cookie (5 days), which is checked, including revocation, on every request
-  in `src/lib/auth/dal.ts`.
-- All business data lives under `organizations/{orgId}`. Firestore rules check the user's
-  `members/{uid}` document on every request, so disabling a staff member takes effect at once.
-- Staff can create records but never delete them. Money-critical changes (roles, approvals,
-  shift totals) run only in server code with the Admin SDK.
+- The browser talks to Firestore directly, so **`firestore.rules` is the security boundary**.
+  Every rule is covered by tests in `tests/rules/` (`npm run test:rules`).
+- All business data lives under `organizations/{orgId}`. Each person's role (Admin, Manager or
+  Staff) and status (active or disabled) is stored in `organizations/{orgId}/members/{uid}`, and the
+  rules check it on every request, so disabling someone takes effect immediately.
+- Admins sign in with email. Staff sign in with **phone number + password**, which the admin
+  sets on the Staff page.
+- Staff can create records but never delete them. Only admins can change prices, staff and
+  settings. Nobody can change their own role.
 
 ## Responsive design
 

@@ -1,12 +1,13 @@
 "use client";
 
-import { Bike, House, LogOut, PlusCircle, Settings, Users } from "lucide-react";
+import { Bike, House, LogOut, PlusCircle, Settings, UserCog, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { useOrg } from "@/components/auth/org-provider";
 import { Logo } from "@/components/ui/misc";
 import { signOut } from "@/lib/auth/client-session";
-import { can, ROLE_LABELS, type Role } from "@/lib/auth/roles";
+import { ROLE_LABELS } from "@/lib/auth/roles";
 import { cn } from "@/lib/cn";
 import { NAV_ITEMS, type NavIconName } from "./nav-items";
 
@@ -15,15 +16,8 @@ const ICONS: Record<NavIconName, typeof House> = {
   yard: Bike,
   checkin: PlusCircle,
   customers: Users,
+  staff: UserCog,
   settings: Settings,
-};
-
-type AppShellProps = {
-  orgId: string;
-  orgName: string;
-  userName: string;
-  role: Role;
-  children: ReactNode;
 };
 
 /**
@@ -33,12 +27,17 @@ type AppShellProps = {
  * - Laptops/desktops (≥ 1024px): full sidebar with labels and user card.
  * Content is capped at a readable width on very wide screens.
  */
-export function AppShell({ orgId, orgName, userName, role, children }: AppShellProps) {
+export function AppShell({ children }: { children: ReactNode }) {
+  const { org, member, can } = useOrg();
+  const orgId = org.id;
+  const orgName = org.name;
+  const userName = member.displayName || "Staff";
+  const role = member.role;
   const pathname = usePathname();
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
 
-  const items = NAV_ITEMS.filter((item) => can(role, item.permission)).map((item) => ({
+  const items = NAV_ITEMS.filter((item) => can(item.permission)).map((item) => ({
     ...item,
     href: `/o/${orgId}/${item.segment}`,
   }));
@@ -111,18 +110,24 @@ export function AppShell({ orgId, orgName, userName, role, children }: AppShellP
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1 md:hidden">
-            {items.some((i) => i.icon === "settings") && (
-              <Link
-                href={`/o/${orgId}/settings`}
-                aria-label="Settings"
-                className={cn(
-                  "flex size-11 items-center justify-center rounded-xl hover:bg-surface-muted",
-                  isActive(`/o/${orgId}/settings`) ? "text-brand" : "text-muted",
-                )}
-              >
-                <Settings className="size-5" aria-hidden="true" />
-              </Link>
-            )}
+            {items
+              .filter((item) => item.icon === "staff" || item.icon === "settings")
+              .map(({ href, label, icon }) => {
+                const Icon = ICONS[icon];
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    aria-label={label}
+                    className={cn(
+                      "flex size-11 items-center justify-center rounded-xl hover:bg-surface-muted",
+                      isActive(href) ? "text-brand" : "text-muted",
+                    )}
+                  >
+                    <Icon className="size-5" aria-hidden="true" />
+                  </Link>
+                );
+              })}
             <button
               type="button"
               onClick={handleSignOut}
@@ -147,7 +152,7 @@ export function AppShell({ orgId, orgName, userName, role, children }: AppShellP
       >
         <ul className="mx-auto flex max-w-lg items-stretch justify-around">
           {items
-            .filter((item) => item.icon !== "settings")
+            .filter((item) => item.icon !== "settings" && item.icon !== "staff")
             .map(({ href, label, icon, primary }) => {
               const Icon = ICONS[icon];
               const active = isActive(href);

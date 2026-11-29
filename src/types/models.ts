@@ -5,29 +5,19 @@ import type { Role } from "@/lib/auth/roles";
  *
  * Conventions:
  * - Money is an integer in the org's smallest currency unit (UGX has no cents).
- * - Timestamps are Firestore server timestamps; typed here as `Date` after conversion.
+ * - Timestamps are Firestore server timestamps; typed here as `Date | null`
+ *   (null while a pending offline write has not reached the server yet).
  * - All business data lives under `organizations/{orgId}` for tenant isolation.
  */
 
 export type MemberStatus = "active" | "disabled";
-
-/** `users/{uid}` — written by the server only. */
-export interface UserProfile {
-  uid: string;
-  displayName: string;
-  email: string | null;
-  phone: string | null;
-  orgIds: string[];
-  defaultOrgId: string | null;
-  createdAt: Date;
-}
 
 export interface OrganizationSettings {
   /** ISO 4217, e.g. "UGX". */
   currency: string;
   /** IANA time zone, e.g. "Africa/Kampala". Used for day/night rate windows. */
   timezone: string;
-  /** Allow releasing a bike with an unpaid balance (always needs owner approval). */
+  /** Allow releasing a bike with an unpaid balance (always needs admin approval). */
   allowCreditRelease: boolean;
   receiptFooter: string;
 }
@@ -40,21 +30,31 @@ export interface Organization {
   plan: "free";
   settings: OrganizationSettings;
   createdBy: string;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: Date | null;
+  updatedAt: Date | null;
 }
 
-/** `organizations/{orgId}/members/{uid}` — written by the server only. */
+/**
+ * `organizations/{orgId}/members/{uid}` — the list of admins and staff of a
+ * parking and their roles. This collection decides who can do what.
+ */
 export interface Member {
   uid: string;
+  orgId: string;
   role: Role;
   status: MemberStatus;
   displayName: string;
+  /** Real email for admins; null for phone-login staff. */
   email: string | null;
+  /** International digits, e.g. "256772123456". */
   phone: string | null;
-  /** Branches this member may work at. Owners implicitly have all. */
+  /** How this person signs in. */
+  loginType: "email" | "phone";
+  /** Branches this member works at. Admins implicitly have all. */
   branchIds: string[];
-  joinedAt: Date;
+  createdBy: string;
+  createdAt: Date | null;
+  updatedAt: Date | null;
 }
 
 /** `organizations/{orgId}/branches/{branchId}` */
@@ -67,7 +67,7 @@ export interface Branch {
   /** Prefix for ticket numbers, e.g. "A" → A-0142. */
   ticketPrefix: string;
   active: boolean;
-  createdAt: Date;
+  createdAt: Date | null;
 }
 
 /** `organizations/{orgId}/auditLogs/{logId}` — create-only, never edited. */
@@ -78,5 +78,5 @@ export interface AuditLog {
   action: string;
   targetPath: string | null;
   details: Record<string, unknown>;
-  at: Date;
+  at: Date | null;
 }

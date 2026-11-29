@@ -1,36 +1,44 @@
 /**
- * Roles and permissions — shared by server code and UI.
+ * Roles and permissions — shared by the whole app.
  *
- * The UI uses `can()` only to hide things; the real enforcement happens in
- * Firestore Security Rules and in server code (see `src/lib/auth/dal.ts`).
+ * The UI uses `can()` to show/hide things. The real enforcement is in
+ * `firestore.rules`, which every read/write passes through (the app talks to
+ * Firestore directly from the browser — there is no backend server).
+ * Keep the two in sync when changing permissions.
  */
 
-export const ROLES = ["owner", "manager", "attendant"] as const;
+export const ROLES = ["admin", "manager", "staff"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
-  owner: "Owner",
+  admin: "Admin",
   manager: "Manager",
-  attendant: "Attendant",
+  staff: "Staff",
+};
+
+export const ROLE_DESCRIPTIONS: Record<Role, string> = {
+  admin: "Full control: prices, staff, settings, approvals and all reports.",
+  manager: "Runs the gate and sees reports. Cannot change prices or staff.",
+  staff: "Brings bikes in and out and takes payments. Cannot delete or see totals.",
 };
 
 export const PERMISSIONS = {
   /** Check bikes in/out, take payments, register riders & bikes. */
-  "parking.operate": ["owner", "manager", "attendant"],
+  "parking.operate": ["admin", "manager", "staff"],
   /** Open/close own shift and cash-up. */
-  "shift.own": ["owner", "manager", "attendant"],
+  "shift.own": ["admin", "manager", "staff"],
   /** See business-wide money totals and reports. */
-  "reports.view": ["owner", "manager"],
+  "reports.view": ["admin", "manager"],
   /** Approve voids, refunds, discounts above limit, release on credit. */
-  "approvals.decide": ["owner"],
+  "approvals.decide": ["admin"],
   /** Edit prices / rate plans. */
-  "rates.manage": ["owner"],
-  /** Invite, deactivate and change roles of staff. */
-  "staff.manage": ["owner"],
+  "rates.manage": ["admin"],
+  /** Add staff, change roles, disable accounts. */
+  "staff.manage": ["admin"],
   /** Organisation & branch settings. */
-  "org.settings": ["owner"],
+  "org.settings": ["admin"],
   /** Read the audit log. */
-  "audit.view": ["owner", "manager"],
+  "audit.view": ["admin", "manager"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

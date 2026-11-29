@@ -13,17 +13,17 @@
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",
     "test:rules": "firebase emulators:exec --only firestore --project demo-parkezzy-rules \"vitest run --project rules\"",
-    "emulators": "firebase emulators:start --project demo-parkezzy"
+    "emulators": "firebase emulators:start --project demo-parkezzy",
+    "check:firebase": "node --env-file=.env.local scripts/check-firebase.mjs",
+    "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes,storage"
   },
   "dependencies": {
     "clsx": "^2.1.1",
     "firebase": "^13.4.0",
-    "firebase-admin": "^14.5.1",
     "lucide-react": "^1.84.0",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

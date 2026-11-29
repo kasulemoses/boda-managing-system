@@ -6,6 +6,23 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "parkezzy-emulator",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true",
+        "NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-parkezzy",
+        "NEXT_PUBLIC_FIREBASE_API_KEY=demo-key",
+        "NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=localhost",
+        "npm",
+        "run",
+        "dev",
+        "--",
+        "-p",
+        "3005"
+      ],
+      "port": 3005
     }
   ]
 }
