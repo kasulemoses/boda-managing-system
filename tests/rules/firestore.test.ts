@@ -385,6 +385,188 @@ describe("rates (prices)", () => {
   });
 });
 
+describe("riders (customers)", () => {
+  const rider = (uid: string, overrides: Record<string, unknown> = {}) => ({
+    name: "Moses Kasule",
+    phone: "256772123456",
+    altPhone: null,
+    nextOfKinName: null,
+    nextOfKinPhone: null,
+    stage: null,
+    notes: null,
+    balance: 0,
+    searchTokens: ["mo", "mos"],
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+  const ref = (uid: string, id = "c1") => doc(as(uid), `organizations/${ORG}/customers/${id}`);
+
+  async function seedRider() {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, `organizations/${ORG}/customers/c1`), {
+        ...rider("staff"),
+        balance: 3000,
+        createdAt: new Date("2026-01-01"),
+        updatedAt: new Date("2026-01-01"),
+      });
+      await setDoc(doc(db, `organizations/${ORG}/customers/c1/private/kyc`), {
+        nin: "CM90012345ABCD",
+      });
+    });
+  }
+
+  it("any active member can register a rider", async () => {
+    await assertSucceeds(setDoc(ref("staff"), rider("staff")));
+  });
+
+  it("outsiders and disabled staff cannot", async () => {
+    await assertFails(setDoc(ref("stranger"), rider("stranger")));
+    await assertFails(setDoc(ref("gone"), rider("gone")));
+  });
+
+  it.each([
+    ["a starting debt", { balance: 5000 }],
+    ["a bad phone", { phone: "0772" }],
+    ["a one-letter name", { name: "M" }],
+    ["an extra field", { isVip: true }],
+    ["someone else as creator", { createdBy: "admin" }],
+  ])("rejects a rider with %s", async (_label, change) => {
+    await assertFails(setDoc(ref("staff"), rider("staff", change)));
+  });
+
+  it("staff can edit details but never the balance", async () => {
+    await seedRider();
+    await assertSucceeds(
+      updateDoc(ref("staff"), {
+        stage: "Kireka",
+        updatedBy: "staff",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(ref("staff"), { balance: 0, updatedBy: "staff", updatedAt: serverTimestamp() }),
+    );
+    await assertFails(
+      updateDoc(ref("admin"), { balance: 0, updatedBy: "admin", updatedAt: serverTimestamp() }),
+    );
+    await assertFails(deleteDoc(ref("admin")));
+  });
+
+  it("national ID: staff can record it but only admins/managers can read or change it", async () => {
+    const kyc = (uid: string, id = "c2") =>
+      doc(as(uid), `organizations/${ORG}/customers/${id}/private/kyc`);
+    const nin = (uid: string, value = "CM90012345ABCD") => ({
+      nin: value,
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(setDoc(kyc("staff"), nin("staff")));
+    await assertFails(setDoc(kyc("staff", "c3"), nin("staff", "SHORT")));
+
+    await seedRider();
+    await assertFails(getDoc(kyc("staff", "c1")));
+    await assertSucceeds(getDoc(kyc("manager", "c1")));
+    await assertSucceeds(getDoc(kyc("admin", "c1")));
+    await assertFails(setDoc(kyc("staff", "c1"), nin("staff", "CF11111111AAAA")));
+    await assertSucceeds(setDoc(kyc("manager", "c1"), nin("manager", "CF11111111AAAA")));
+    await assertFails(
+      setDoc(doc(as("staff"), `organizations/${ORG}/customers/c1/private/other`), nin("staff")),
+    );
+  });
+});
+
+describe("motorcycles", () => {
+  const bike = (uid: string, key = "UEK123A", overrides: Record<string, unknown> = {}) => ({
+    plateKey: key,
+    plate: "UEK 123A",
+    category: "motorcycle",
+    make: "Bajaj",
+    model: "Boxer",
+    colour: null,
+    chassisNo: null,
+    engineNo: null,
+    ownerName: null,
+    ownerPhone: null,
+    riderIds: ["c1"],
+    watchlist: { flagged: false, reason: null, by: null, at: null },
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+  const ref = (uid: string, key = "UEK123A") =>
+    doc(as(uid), `organizations/${ORG}/motorcycles/${key}`);
+
+  async function seedBike() {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `organizations/${ORG}/motorcycles/UEK123A`), {
+        ...bike("staff"),
+        createdAt: new Date("2026-01-01"),
+        updatedAt: new Date("2026-01-01"),
+      });
+    });
+  }
+
+  it("staff can register a bike under its normalised plate", async () => {
+    await assertSucceeds(setDoc(ref("staff"), bike("staff")));
+  });
+
+  it("the document ID must match the plate key", async () => {
+    await assertFails(setDoc(ref("staff", "UBA999X"), bike("staff")));
+    await assertFails(setDoc(ref("staff", "uek123a"), bike("staff", "uek123a")));
+  });
+
+  it("a new bike cannot start on the watchlist", async () => {
+    await assertFails(
+      setDoc(
+        ref("staff"),
+        bike("staff", "UEK123A", {
+          watchlist: { flagged: true, reason: "x", by: "staff", at: null },
+        }),
+      ),
+    );
+  });
+
+  it("re-registering an existing plate is an update, not a duplicate", async () => {
+    await seedBike();
+    // Staff can link another rider to the bike...
+    await assertSucceeds(
+      updateDoc(ref("staff"), {
+        riderIds: ["c1", "c2"],
+        updatedBy: "staff",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    // ...but can't change the plate or delete the bike.
+    await assertFails(
+      updateDoc(ref("staff"), {
+        plate: "UEK 999Z",
+        updatedBy: "staff",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(deleteDoc(ref("admin")));
+  });
+
+  it("only admins and managers can flag a bike", async () => {
+    await seedBike();
+    const flag = (uid: string) =>
+      updateDoc(ref(uid), {
+        watchlist: { flagged: true, reason: "Reported stolen", by: uid, at: serverTimestamp() },
+        updatedBy: uid,
+        updatedAt: serverTimestamp(),
+      });
+    await assertFails(flag("staff"));
+    await assertSucceeds(flag("manager"));
+    await assertSucceeds(flag("admin"));
+  });
+});
+
 describe("audit log", () => {
   it("members append entries as themselves only", async () => {
     const logs = collection(as("staff"), `organizations/${ORG}/auditLogs`);

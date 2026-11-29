@@ -37,6 +37,10 @@ export const PERMISSIONS = {
   "staff.manage": ["admin"],
   /** Organisation & branch settings. */
   "org.settings": ["admin"],
+  /** See riders' national ID numbers. */
+  "kyc.view": ["admin", "manager"],
+  /** Flag or clear a bike on the watchlist (stolen, banned, unpaid…). */
+  "watchlist.manage": ["admin", "manager"],
   /** Read the audit log. */
   "audit.view": ["admin", "manager"],
 } as const satisfies Record<string, readonly Role[]>;

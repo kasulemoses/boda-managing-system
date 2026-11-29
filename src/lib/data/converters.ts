@@ -3,7 +3,9 @@ import { isRole } from "@/lib/auth/roles";
 import {
   VEHICLE_CATEGORIES,
   type Branch,
+  type Customer,
   type Member,
+  type Motorcycle,
   type Organization,
   type Rate,
   type VehicleCategory,
@@ -84,5 +86,54 @@ export function rateFromSnap(snap: DocumentSnapshot): Rate | null {
     payTiming: data.payTiming === "checkin" ? "checkin" : "checkout",
     updatedAt: toDate(data.updatedAt),
     updatedBy: data.updatedBy ?? "",
+  };
+}
+
+export function customerFromSnap(snap: DocumentSnapshot): Customer | null {
+  const data = snap.data();
+  if (!data) return null;
+  return {
+    id: snap.id,
+    name: data.name ?? "",
+    phone: data.phone ?? "",
+    altPhone: data.altPhone ?? null,
+    nextOfKinName: data.nextOfKinName ?? null,
+    nextOfKinPhone: data.nextOfKinPhone ?? null,
+    stage: data.stage ?? null,
+    notes: data.notes ?? null,
+    balance: Number(data.balance ?? 0),
+    createdAt: toDate(data.createdAt),
+    createdBy: data.createdBy ?? "",
+    updatedAt: toDate(data.updatedAt),
+  };
+}
+
+export function motorcycleFromSnap(snap: DocumentSnapshot): Motorcycle | null {
+  const data = snap.data();
+  if (!data) return null;
+  const category = (VEHICLE_CATEGORIES as readonly string[]).includes(data.category)
+    ? (data.category as VehicleCategory)
+    : "motorcycle";
+  return {
+    plateKey: snap.id,
+    plate: data.plate ?? snap.id,
+    category,
+    make: data.make ?? null,
+    model: data.model ?? null,
+    colour: data.colour ?? null,
+    chassisNo: data.chassisNo ?? null,
+    engineNo: data.engineNo ?? null,
+    ownerName: data.ownerName ?? null,
+    ownerPhone: data.ownerPhone ?? null,
+    riderIds: Array.isArray(data.riderIds) ? data.riderIds : [],
+    watchlist: {
+      flagged: data.watchlist?.flagged === true,
+      reason: data.watchlist?.reason ?? null,
+      by: data.watchlist?.by ?? null,
+      at: toDate(data.watchlist?.at),
+    },
+    createdAt: toDate(data.createdAt),
+    createdBy: data.createdBy ?? "",
+    updatedAt: toDate(data.updatedAt),
   };
 }

@@ -101,6 +101,78 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    function isPhone(value) {
+      return value is string && value.matches('^[0-9]{9,15}$');
+    }
+
+    function isOptionalPhone(value) {
+      return value == null || isPhone(value);
+    }
+
+    function isOptionalText(value, maxLength) {
+      return value == null || (value is string && value.size() <= maxLength);
+    }
+
+    // Who/when stamps on every create, and on every update.
+    function isFreshCreate() {
+      return request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function isFreshUpdate() {
+      return request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function isValidCustomer() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'name', 'phone', 'altPhone', 'nextOfKinName', 'nextOfKinPhone', 'stage', 'notes',
+          'balance', 'searchTokens', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 80
+        && isPhone(d.phone)
+        && isOptionalPhone(d.altPhone)
+        && isOptionalText(d.nextOfKinName, 80)
+        && isOptionalPhone(d.nextOfKinPhone)
+        && isOptionalText(d.stage, 80)
+        && isOptionalText(d.notes, 500)
+        && d.balance is int
+        && d.searchTokens is list && d.searchTokens.size() <= 150;
+    }
+
+    function isValidMotorcycle(plateKey) {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'plateKey', 'plate', 'category', 'make', 'model', 'colour', 'chassisNo', 'engineNo',
+          'ownerName', 'ownerPhone', 'riderIds', 'watchlist',
+          'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && plateKey.matches('^[A-Z0-9]{3,10}$')
+        && d.plateKey == plateKey
+        && d.plate is string && d.plate.size() <= 16
+        && d.category in ['motorcycle', 'tuktuk', 'bicycle', 'car']
+        && isOptionalText(d.make, 40)
+        && isOptionalText(d.model, 40)
+        && isOptionalText(d.colour, 30)
+        && isOptionalText(d.chassisNo, 30)
+        && isOptionalText(d.engineNo, 30)
+        && isOptionalText(d.ownerName, 80)
+        && isOptionalPhone(d.ownerPhone)
+        && d.riderIds is list && d.riderIds.size() <= 20
+        && d.watchlist is map && d.watchlist.flagged is bool;
+    }
+
+    function isValidKyc() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['nin', 'updatedAt', 'updatedBy'])
+        && d.nin is string && d.nin.matches('^[A-Z0-9]{14}$')
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
     // ---------- users ----------
 
     // Personal profile: only the user themselves.
@@ -195,6 +267,47 @@ service cloud.firestore {
         allow read: if isActiveMember(orgId);
         allow create, update: if hasRole(orgId, ['admin']) && isValidRate(category);
         allow delete: if false; // switch off with active = false
+      }
+
+      // Riders. Any active member registers and edits riders; the balance
+      // (what they owe) can't be edited here — only payments change it.
+      match /customers/{customerId} {
+        allow read: if isActiveMember(orgId);
+        allow create: if isActiveMember(orgId)
+          && isValidCustomer()
+          && request.resource.data.balance == 0
+          && isFreshCreate();
+        allow update: if isActiveMember(orgId)
+          && isValidCustomer()
+          && request.resource.data.balance == resource.data.balance
+          && isFreshUpdate();
+        allow delete: if false;
+
+        // National ID number. Staff may record it once (at registration) but
+        // only admins and managers can read or change it.
+        match /private/{docId} {
+          allow read: if hasRole(orgId, ['admin', 'manager']);
+          allow create: if isActiveMember(orgId) && docId == 'kyc' && isValidKyc();
+          allow update: if hasRole(orgId, ['admin', 'manager']) && docId == 'kyc' && isValidKyc();
+          allow delete: if false;
+        }
+      }
+
+      // Bikes, keyed by normalised plate (so a plate can only be registered once).
+      // Only admins and managers can flag or clear the watchlist.
+      match /motorcycles/{plateKey} {
+        allow read: if isActiveMember(orgId);
+        allow create: if isActiveMember(orgId)
+          && isValidMotorcycle(plateKey)
+          && request.resource.data.watchlist.flagged == false
+          && isFreshCreate();
+        allow update: if isActiveMember(orgId)
+          && isValidMotorcycle(plateKey)
+          && request.resource.data.plate == resource.data.plate
+          && isFreshUpdate()
+          && (request.resource.data.watchlist == resource.data.watchlist
+              || hasRole(orgId, ['admin', 'manager']));
+        allow delete: if false;
       }
 
       // Append-only audit trail.

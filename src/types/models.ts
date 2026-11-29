@@ -113,3 +113,55 @@ export interface Rate {
   updatedAt: Date | null;
   updatedBy: string;
 }
+
+/**
+ * `organizations/{orgId}/customers/{customerId}` — a rider.
+ * The national ID number is NOT here: it lives in
+ * `customers/{customerId}/private/kyc`, readable only by admins and managers.
+ */
+export interface Customer {
+  id: string;
+  name: string;
+  /** International digits, e.g. "256772123456". */
+  phone: string;
+  altPhone: string | null;
+  nextOfKinName: string | null;
+  nextOfKinPhone: string | null;
+  /** Boda stage or SACCO the rider belongs to. */
+  stage: string | null;
+  notes: string | null;
+  /** What the rider owes (positive) — changed only by payments, never edited directly. */
+  balance: number;
+  createdAt: Date | null;
+  createdBy: string;
+  updatedAt: Date | null;
+}
+
+export interface Watchlist {
+  flagged: boolean;
+  reason: string | null;
+  by: string | null;
+  at: Date | null;
+}
+
+/** `organizations/{orgId}/motorcycles/{plateKey}` — document ID is the normalised plate. */
+export interface Motorcycle {
+  plateKey: string;
+  /** Display form, e.g. "UEK 123A". */
+  plate: string;
+  category: VehicleCategory;
+  make: string | null;
+  model: string | null;
+  colour: string | null;
+  chassisNo: string | null;
+  engineNo: string | null;
+  /** The bike's owner when it isn't the rider (common for "weekly" bikes). */
+  ownerName: string | null;
+  ownerPhone: string | null;
+  /** Riders allowed to bring and collect this bike. */
+  riderIds: string[];
+  watchlist: Watchlist;
+  createdAt: Date | null;
+  createdBy: string;
+  updatedAt: Date | null;
+}
