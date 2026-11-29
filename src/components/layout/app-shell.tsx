@@ -1,0 +1,182 @@
+"use client";
+
+import { Bike, House, LogOut, PlusCircle, Settings, Users } from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { Logo } from "@/components/ui/misc";
+import { signOut } from "@/lib/auth/client-session";
+import { can, ROLE_LABELS, type Role } from "@/lib/auth/roles";
+import { cn } from "@/lib/cn";
+import { NAV_ITEMS, type NavIconName } from "./nav-items";
+
+const ICONS: Record<NavIconName, typeof House> = {
+  home: House,
+  yard: Bike,
+  checkin: PlusCircle,
+  customers: Users,
+  settings: Settings,
+};
+
+type AppShellProps = {
+  orgId: string;
+  orgName: string;
+  userName: string;
+  role: Role;
+  children: ReactNode;
+};
+
+/**
+ * Responsive app frame:
+ * - Phones (< 768px): top bar + fixed bottom tab bar with a raised "Bring in" button.
+ * - Tablets (768–1023px): compact icon rail on the left (labels as tooltips).
+ * - Laptops/desktops (≥ 1024px): full sidebar with labels and user card.
+ * Content is capped at a readable width on very wide screens.
+ */
+export function AppShell({ orgId, orgName, userName, role, children }: AppShellProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [signingOut, setSigningOut] = useState(false);
+
+  const items = NAV_ITEMS.filter((item) => can(role, item.permission)).map((item) => ({
+    ...item,
+    href: `/o/${orgId}/${item.segment}`,
+  }));
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    await signOut();
+    router.replace("/login");
+    router.refresh();
+  }
+
+  return (
+    <div className="flex min-h-dvh w-full flex-1">
+      {/* Side navigation — icon rail on tablets, full sidebar on laptops+ */}
+      <aside className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col border-r border-border bg-surface md:flex lg:w-64">
+        <div className="flex h-16 items-center justify-center px-3 lg:justify-start lg:px-5">
+          <Logo className="text-lg [&>span:last-child]:hidden lg:[&>span:last-child]:inline" />
+        </div>
+        <nav aria-label="Main" className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2">
+          {items.map(({ href, label, icon }) => {
+            const Icon = ICONS[icon];
+            const active = isActive(href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                title={label}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex min-h-11 items-center justify-center gap-3 rounded-xl px-3 text-sm font-medium lg:justify-start",
+                  active
+                    ? "bg-brand-soft text-brand-strong"
+                    : "text-muted hover:bg-surface-muted hover:text-foreground",
+                )}
+              >
+                <Icon className="size-5 shrink-0" aria-hidden="true" />
+                <span className="sr-only lg:not-sr-only">{label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="border-t border-border p-3 lg:p-4">
+          <div className="hidden lg:block">
+            <p className="truncate text-sm font-semibold">{userName}</p>
+            <p className="text-xs text-muted">{ROLE_LABELS[role]}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            disabled={signingOut}
+            title="Sign out / switch user"
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium text-muted hover:bg-surface-muted hover:text-foreground disabled:opacity-50 lg:mt-3 lg:justify-start"
+          >
+            <LogOut className="size-4 shrink-0" aria-hidden="true" />
+            <span className="sr-only lg:not-sr-only">
+              {signingOut ? "Signing out…" : "Sign out / switch user"}
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top bar */}
+        <header className="sticky top-0 z-10 flex h-16 items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur sm:px-6 lg:px-8">
+          <div className="min-w-0">
+            <p className="truncate font-semibold">{orgName}</p>
+            <p className="truncate text-xs text-muted lg:hidden">
+              {userName} · {ROLE_LABELS[role]}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1 md:hidden">
+            {items.some((i) => i.icon === "settings") && (
+              <Link
+                href={`/o/${orgId}/settings`}
+                aria-label="Settings"
+                className={cn(
+                  "flex size-11 items-center justify-center rounded-xl hover:bg-surface-muted",
+                  isActive(`/o/${orgId}/settings`) ? "text-brand" : "text-muted",
+                )}
+              >
+                <Settings className="size-5" aria-hidden="true" />
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              aria-label="Sign out or switch user"
+              className="flex size-11 items-center justify-center rounded-xl text-muted hover:bg-surface-muted disabled:opacity-50"
+            >
+              <LogOut className="size-5" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
+        <main className="w-full flex-1 px-3 py-5 pb-28 min-[380px]:px-4 sm:px-6 sm:py-6 md:pb-8 lg:px-8 2xl:px-12">
+          <div className="mx-auto w-full max-w-screen-2xl">{children}</div>
+        </main>
+      </div>
+
+      {/* Bottom tab bar — phones */}
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      >
+        <ul className="mx-auto flex max-w-lg items-stretch justify-around">
+          {items
+            .filter((item) => item.icon !== "settings")
+            .map(({ href, label, icon, primary }) => {
+              const Icon = ICONS[icon];
+              const active = isActive(href);
+              return (
+                <li key={href} className="min-w-0 flex-1">
+                  <Link
+                    href={href}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex min-h-16 flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium min-[380px]:text-xs",
+                      active ? "text-brand" : "text-muted",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex items-center justify-center",
+                        primary &&
+                          "-mt-5 size-12 rounded-full bg-brand text-brand-foreground shadow-lg ring-4 ring-background",
+                      )}
+                    >
+                      <Icon className={primary ? "size-6" : "size-5"} aria-hidden="true" />
+                    </span>
+                    <span className="max-w-full truncate">{label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+        </ul>
+      </nav>
+    </div>
+  );
+}

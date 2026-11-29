@@ -1,0 +1,78 @@
+rules_version = '2';
+
+// ParkEzzy Firestore Security Rules
+//
+// Model: every business document lives under organizations/{orgId}.
+// Membership is checked against organizations/{orgId}/members/{uid} on every
+// request (not custom claims), so disabling a staff member takes effect
+// immediately. Privileged writes (members, org creation, money totals) are done
+// by server code with the Admin SDK, which bypasses these rules.
+//
+// Anything not matched below is denied.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function memberPath(orgId) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid);
+    }
+
+    function isActiveMember(orgId) {
+      return signedIn()
+        && exists(memberPath(orgId))
+        && get(memberPath(orgId)).data.status == 'active';
+    }
+
+    function hasRole(orgId, roles) {
+      return isActiveMember(orgId) && get(memberPath(orgId)).data.role in roles;
+    }
+
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // users/{uid}: a user can read their own profile. Written by the server only.
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /organizations/{orgId} {
+      allow read: if isActiveMember(orgId);
+      allow create, delete: if false;
+      allow update: if hasRole(orgId, ['owner'])
+        && onlyChanges(['name', 'phone', 'settings', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      // Staff list. Invites, role changes and deactivation go through the server.
+      match /members/{uid} {
+        allow read: if isActiveMember(orgId);
+        allow write: if false;
+      }
+
+      match /branches/{branchId} {
+        allow read: if isActiveMember(orgId);
+        allow create, update: if hasRole(orgId, ['owner'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.ticketPrefix is string
+          && request.resource.data.active is bool;
+        allow delete: if false; // deactivate instead (active = false)
+      }
+
+      // Append-only audit trail.
+      match /auditLogs/{logId} {
+        allow read: if hasRole(orgId, ['owner', 'manager']);
+        allow create: if isActiveMember(orgId)
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.at == request.time
+          && request.resource.data.action is string;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

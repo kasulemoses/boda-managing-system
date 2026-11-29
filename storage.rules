@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// ParkEzzy Storage Security Rules
+// Photos (riders, bikes, condition at check-in) live under orgs/{orgId}/...
+// and are readable/writable only by active members of that organisation.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isActiveMember(orgId) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+
+    match /orgs/{orgId}/{allPaths=**} {
+      allow read: if isActiveMember(orgId);
+      // Images only, max 2 MB (the app compresses photos before upload).
+      allow create: if isActiveMember(orgId)
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update, delete: if false;
+    }
+  }
+}
