@@ -80,3 +80,36 @@ export interface AuditLog {
   details: Record<string, unknown>;
   at: Date | null;
 }
+
+export const VEHICLE_CATEGORIES = ["motorcycle", "tuktuk", "bicycle", "car"] as const;
+export type VehicleCategory = (typeof VEHICLE_CATEGORIES)[number];
+
+export const VEHICLE_LABELS: Record<VehicleCategory, string> = {
+  motorcycle: "Boda boda (motorcycle)",
+  tuktuk: "Tuk-tuk",
+  bicycle: "Bicycle",
+  car: "Car",
+};
+
+/** When the rider normally pays. Staff can still choose per bike. */
+export type PayTiming = "checkin" | "checkout";
+
+/**
+ * `organizations/{orgId}/rates/{category}` — one price plan per vehicle type.
+ * A copy is stored on each parking session, so changing prices never changes
+ * what past or current bikes owe.
+ */
+export interface Rate {
+  category: VehicleCategory;
+  /** Whether this vehicle type is accepted. */
+  active: boolean;
+  nightAmount: number;
+  dayAmount: number;
+  /** "HH:MM" local time. */
+  nightStart: string;
+  nightEnd: string;
+  graceMinutes: number;
+  payTiming: PayTiming;
+  updatedAt: Date | null;
+  updatedBy: string;
+}

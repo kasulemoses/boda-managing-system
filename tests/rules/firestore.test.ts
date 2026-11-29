@@ -327,6 +327,64 @@ describe("branches", () => {
   });
 });
 
+describe("rates (prices)", () => {
+  const rate = (uid: string, overrides: Record<string, unknown> = {}) => ({
+    category: "motorcycle",
+    active: true,
+    nightAmount: 1000,
+    dayAmount: 500,
+    nightStart: "19:00",
+    nightEnd: "07:00",
+    graceMinutes: 15,
+    payTiming: "checkout",
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+  const ref = (uid: string, category = "motorcycle") =>
+    doc(as(uid), `organizations/${ORG}/rates/${category}`);
+
+  it("admin can set prices", async () => {
+    await assertSucceeds(setDoc(ref("admin"), rate("admin")));
+  });
+
+  it("managers, staff and outsiders cannot change prices", async () => {
+    for (const uid of ["manager", "staff", "gone", "stranger"]) {
+      await assertFails(setDoc(ref(uid), rate(uid)));
+    }
+  });
+
+  it("everyone at the parking can read prices; outsiders can't", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `organizations/${ORG}/rates/motorcycle`), {
+        category: "motorcycle",
+      });
+    });
+    await assertSucceeds(getDoc(ref("staff")));
+    await assertFails(getDoc(ref("stranger")));
+  });
+
+  it.each([
+    ["negative price", { nightAmount: -1 }],
+    ["fractional price", { dayAmount: 10.5 }],
+    ["price as text", { nightAmount: "1000" }],
+    ["bad time", { nightStart: "7pm" }],
+    ["same start and end", { nightEnd: "19:00" }],
+    ["grace too long", { graceMinutes: 500 }],
+    ["unknown pay timing", { payTiming: "never" }],
+    ["extra field", { discount: 100 }],
+    ["category mismatch", { category: "car" }],
+    ["someone else as updater", { updatedBy: "staff" }],
+  ])("rejects %s", async (_label, change) => {
+    await assertFails(setDoc(ref("admin"), rate("admin", change)));
+  });
+
+  it("rejects unknown vehicle types and deletes", async () => {
+    await assertFails(setDoc(ref("admin", "lorry"), rate("admin", { category: "lorry" })));
+    await assertFails(deleteDoc(ref("admin")));
+  });
+});
+
 describe("audit log", () => {
   it("members append entries as themselves only", async () => {
     const logs = collection(as("staff"), `organizations/${ORG}/auditLogs`);

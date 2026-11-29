@@ -1,6 +1,13 @@
 import type { DocumentData, DocumentSnapshot } from "firebase/firestore";
 import { isRole } from "@/lib/auth/roles";
-import type { Branch, Member, Organization } from "@/types/models";
+import {
+  VEHICLE_CATEGORIES,
+  type Branch,
+  type Member,
+  type Organization,
+  type Rate,
+  type VehicleCategory,
+} from "@/types/models";
 
 type TimestampLike = { toDate: () => Date } | null | undefined;
 
@@ -60,5 +67,22 @@ export function branchFromSnap(snap: DocumentSnapshot): Branch | null {
     ticketPrefix: data.ticketPrefix ?? "A",
     active: data.active !== false,
     createdAt: toDate(data.createdAt),
+  };
+}
+
+export function rateFromSnap(snap: DocumentSnapshot): Rate | null {
+  const data = snap.data();
+  if (!data || !(VEHICLE_CATEGORIES as readonly string[]).includes(snap.id)) return null;
+  return {
+    category: snap.id as VehicleCategory,
+    active: data.active === true,
+    nightAmount: Number(data.nightAmount ?? 0),
+    dayAmount: Number(data.dayAmount ?? 0),
+    nightStart: data.nightStart ?? "19:00",
+    nightEnd: data.nightEnd ?? "07:00",
+    graceMinutes: Number(data.graceMinutes ?? 0),
+    payTiming: data.payTiming === "checkin" ? "checkin" : "checkout",
+    updatedAt: toDate(data.updatedAt),
+    updatedBy: data.updatedBy ?? "",
   };
 }

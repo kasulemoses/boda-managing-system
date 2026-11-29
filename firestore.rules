@@ -74,6 +74,33 @@ service cloud.firestore {
       return value is string && value.size() > 0 && value.size() <= maxLength;
     }
 
+    function isMoney(value) {
+      return value is int && value >= 0 && value <= 10000000;
+    }
+
+    function isTimeOfDay(value) {
+      return value is string && value.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidRate(category) {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'category', 'active', 'nightAmount', 'dayAmount', 'nightStart', 'nightEnd',
+          'graceMinutes', 'payTiming', 'updatedAt', 'updatedBy'])
+        && category in ['motorcycle', 'tuktuk', 'bicycle', 'car']
+        && d.category == category
+        && d.active is bool
+        && isMoney(d.nightAmount)
+        && isMoney(d.dayAmount)
+        && isTimeOfDay(d.nightStart)
+        && isTimeOfDay(d.nightEnd)
+        && d.nightStart != d.nightEnd
+        && d.graceMinutes is int && d.graceMinutes >= 0 && d.graceMinutes <= 180
+        && d.payTiming in ['checkin', 'checkout']
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
     // ---------- users ----------
 
     // Personal profile: only the user themselves.
@@ -160,6 +187,14 @@ service cloud.firestore {
           && request.resource.data.ticketPrefix is string
           && request.resource.data.active is bool;
         allow delete: if false; // deactivate instead (active = false)
+      }
+
+      // Price plans, one per vehicle type (document id = category).
+      // Everyone at the parking reads them; only admins change them.
+      match /rates/{category} {
+        allow read: if isActiveMember(orgId);
+        allow create, update: if hasRole(orgId, ['admin']) && isValidRate(category);
+        allow delete: if false; // switch off with active = false
       }
 
       // Append-only audit trail.

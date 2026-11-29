@@ -1,17 +1,23 @@
 "use client";
 
 import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
+import { ChevronRight, Tag } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useOrg } from "@/components/auth/org-provider";
 import { Card } from "@/components/ui/misc";
 import { formatPhone } from "@/lib/auth/identity";
 import { branchFromSnap } from "@/lib/data/converters";
+import { useRates } from "@/lib/data/use-rates";
+import { formatMoney } from "@/lib/format";
 import { getClientFirebase } from "@/lib/firebase/client";
 import type { Branch } from "@/types/models";
 
 export default function SettingsPage() {
   const { org, can } = useOrg();
   const [branches, setBranches] = useState<Branch[] | null>(null);
+  const rates = useRates(org.id);
+  const boda = rates?.motorcycle;
 
   useEffect(() => {
     const { db } = getClientFirebase();
@@ -37,6 +43,24 @@ export default function SettingsPage() {
     <div className="mx-auto w-full max-w-4xl">
       <title>{`Settings · ${org.name}`}</title>
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Settings</h1>
+
+      <Link
+        href={`/o/${org.id}/settings/rates`}
+        className="mt-6 flex min-h-16 items-center gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm hover:border-brand"
+      >
+        <Tag className="size-6 shrink-0 text-brand" aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Prices</span>
+          <span className="block truncate text-sm text-muted">
+            {rates === null
+              ? "Loading…"
+              : boda
+                ? `Boda: ${formatMoney(boda.nightAmount, org.settings.currency)} per night (${boda.nightStart}–${boda.nightEnd}), ${formatMoney(boda.dayAmount, org.settings.currency)} per day`
+                : "Not set yet — set your night and day prices"}
+          </span>
+        </span>
+        <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" />
+      </Link>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>
@@ -74,7 +98,7 @@ export default function SettingsPage() {
       </div>
 
       <p className="mt-6 text-sm text-muted">
-        Editing settings and prices (rate plans) comes in Phase 1.
+        Editing the organisation details and branches is coming soon.
       </p>
     </div>
   );

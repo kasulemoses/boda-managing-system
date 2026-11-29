@@ -11,11 +11,14 @@ import {
 import Link from "next/link";
 import { useOrg } from "@/components/auth/org-provider";
 import { Card } from "@/components/ui/misc";
+import { useRates } from "@/lib/data/use-rates";
 import { formatMoney } from "@/lib/format";
 
 export default function DashboardPage() {
   const { org, member, can } = useOrg();
   const currency = org.settings.currency;
+  const rates = useRates(org.id);
+  const pricesSet = !!rates?.motorcycle;
 
   // Phase 1 will replace these with live figures for today.
   const stats = [
@@ -30,7 +33,11 @@ export default function DashboardPage() {
   const roadmap = [
     { label: "Admin account & parking created", done: true },
     { label: "Add your staff", done: false, href: `/o/${org.id}/staff` },
-    { label: "Set your prices (night rate, hours, grace period)", done: false },
+    {
+      label: "Set your prices (night rate, hours, grace period)",
+      done: pricesSet,
+      href: pricesSet ? undefined : `/o/${org.id}/settings/rates`,
+    },
     { label: "Bring in your first bike", done: false },
     { label: "Close your first shift with cash-up", done: false },
   ];
