@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BarChart3,
   Bike,
   ClipboardCheck,
   Clock,
@@ -10,6 +11,7 @@ import {
   Settings,
   UserCog,
   Users,
+  Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -29,6 +31,8 @@ const ICONS: Record<NavIconName, typeof House> = {
   customers: Users,
   shift: Clock,
   approvals: ClipboardCheck,
+  expenses: Wallet,
+  reports: BarChart3,
   staff: UserCog,
   settings: Settings,
 };

@@ -3,8 +3,8 @@
 import { collection, doc, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { getClientFirebase } from "@/lib/firebase/client";
-import type { Approval, Payment, Shift } from "@/types/models";
-import { approvalFromSnap, paymentFromSnap, shiftFromSnap } from "./converters";
+import type { Approval, Expense, Payment, Shift } from "@/types/models";
+import { approvalFromSnap, expenseFromSnap, paymentFromSnap, shiftFromSnap } from "./converters";
 
 function db() {
   return getClientFirebase().db;
@@ -104,4 +104,24 @@ export function useApproval(orgId: string, approvalId: string | null): Approval 
     );
   }, [orgId, approvalId]);
   return approvalId ? approval : null;
+}
+
+/** Expenses paid from the till in a shift, live (recorder's own). */
+export function useShiftExpenses(orgId: string, shift: Shift | null | undefined): Expense[] | null {
+  const [expenses, setExpenses] = useState<Expense[] | null>(null);
+  const shiftId = shift?.id;
+  const staffId = shift?.staffId;
+  useEffect(() => {
+    if (!shiftId || !staffId) return;
+    return onSnapshot(
+      query(
+        collection(db(), "organizations", orgId, "expenses"),
+        where("shiftId", "==", shiftId),
+        where("recordedBy", "==", staffId),
+      ),
+      (snap) => setExpenses(snap.docs.map(expenseFromSnap).filter((e): e is Expense => e !== null)),
+      () => setExpenses([]),
+    );
+  }, [orgId, shiftId, staffId]);
+  return shiftId ? expenses : null;
 }

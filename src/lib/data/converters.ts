@@ -8,6 +8,9 @@ import {
   type Motorcycle,
   type ParkingSession,
   type Approval,
+  type Expense,
+  type ExpenseCategory,
+  EXPENSE_CATEGORIES,
   type Payment,
   type PaymentMethod,
   type SessionStatus,
@@ -223,6 +226,7 @@ export function shiftFromSnap(snap: DocumentSnapshot): Shift | null {
     closedAt: toDate(d.closedAt),
     expectedCash: d.expectedCash ?? null,
     expectedMobile: d.expectedMobile ?? null,
+    tillExpenses: d.tillExpenses ?? null,
     countedCash: d.countedCash ?? null,
     cashVariance: d.cashVariance ?? null,
     closeNote: d.closeNote ?? null,
@@ -250,5 +254,24 @@ export function approvalFromSnap(snap: DocumentSnapshot): Approval | null {
     decidedBy: d.decidedBy ?? null,
     decidedByName: d.decidedByName ?? null,
     decidedAt: toDate(d.decidedAt),
+  };
+}
+
+export function expenseFromSnap(snap: DocumentSnapshot): Expense | null {
+  const d = snap.data({ serverTimestamps: "estimate" });
+  if (!d) return null;
+  return {
+    id: snap.id,
+    category: ((EXPENSE_CATEGORIES as readonly string[]).includes(d.category)
+      ? d.category
+      : "other") as ExpenseCategory,
+    amount: Number(d.amount ?? 0),
+    note: d.note ?? null,
+    paidFrom: d.paidFrom === "owner" ? "owner" : "till",
+    shiftId: d.shiftId ?? null,
+    branchId: d.branchId ?? "",
+    recordedBy: d.recordedBy ?? "",
+    recordedByName: d.recordedByName ?? "",
+    at: toDate(d.at),
   };
 }

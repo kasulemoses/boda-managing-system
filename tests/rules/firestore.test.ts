@@ -1102,6 +1102,60 @@ describe("check-in, release and payments", () => {
   });
 });
 
+describe("expenses", () => {
+  const expense = (uid: string, overrides: Record<string, unknown> = {}) => ({
+    category: "cleaning",
+    amount: 2000,
+    note: null,
+    paidFrom: "till",
+    shiftId: `shift-${uid}`,
+    branchId: "b1",
+    recordedBy: uid,
+    recordedByName: uid,
+    at: serverTimestamp(),
+    ...overrides,
+  });
+  const ref = (uid: string, id: string) => doc(as(uid), `organizations/${ORG}/expenses/${id}`);
+
+  it("anyone on shift can record a till expense in their own open shift", async () => {
+    await assertSucceeds(setDoc(ref("staff", "e1"), expense("staff")));
+    await assertFails(setDoc(ref("staff", "e2"), expense("staff", { shiftId: "shift-manager" })));
+    await assertFails(setDoc(ref("staff", "e3"), expense("staff", { shiftId: "shift-closed" })));
+    await assertFails(setDoc(ref("gone", "e4"), expense("gone")));
+  });
+
+  it("only admins and managers record owner-paid expenses", async () => {
+    const owner = (uid: string) =>
+      expense(uid, { paidFrom: "owner", shiftId: null, category: "rent" });
+    await assertFails(setDoc(ref("staff", "e5"), owner("staff")));
+    await assertSucceeds(setDoc(ref("manager", "e6"), owner("manager")));
+    await assertSucceeds(setDoc(ref("admin", "e7"), owner("admin")));
+  });
+
+  it.each([
+    ["zero amount", { amount: 0 }],
+    ["fractional amount", { amount: 10.5 }],
+    ["unknown category", { category: "party" }],
+    ["someone else as recorder", { recordedBy: "admin" }],
+    ["an extra field", { approved: true }],
+  ])("rejects an expense with %s", async (_label, change) => {
+    await assertFails(setDoc(ref("staff", "e8"), expense("staff", change)));
+  });
+
+  it("expenses can't be edited or deleted; staff read only their own", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `organizations/${ORG}/expenses/x1`), {
+        ...expense("manager"),
+        at: new Date(),
+      });
+    });
+    await assertFails(updateDoc(ref("admin", "x1"), { amount: 1 }));
+    await assertFails(deleteDoc(ref("admin", "x1")));
+    await assertFails(getDoc(ref("staff", "x1")));
+    await assertSucceeds(getDoc(ref("admin", "x1")));
+  });
+});
+
 describe("audit log", () => {
   it("members append entries as themselves only", async () => {
     const logs = collection(as("staff"), `organizations/${ORG}/auditLogs`);

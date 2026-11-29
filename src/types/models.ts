@@ -272,6 +272,8 @@ export interface Shift {
   expectedCash: number | null;
   /** MTN + Airtel taken. */
   expectedMobile: number | null;
+  /** Expenses paid from the till during the shift. */
+  tillExpenses: number | null;
   countedCash: number | null;
   /** countedCash − expectedCash (negative = short). */
   cashVariance: number | null;
@@ -301,4 +303,48 @@ export interface Approval {
   decidedBy: string | null;
   decidedByName: string | null;
   decidedAt: Date | null;
+}
+
+export const EXPENSE_CATEGORIES = [
+  "rent",
+  "wages",
+  "security",
+  "electricity",
+  "fees",
+  "repairs",
+  "cleaning",
+  "transport",
+  "airtime",
+  "other",
+] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
+  rent: "Rent",
+  wages: "Wages / salaries",
+  security: "Security / guard",
+  electricity: "Electricity / lighting",
+  fees: "KCCA / municipal fees",
+  repairs: "Repairs",
+  cleaning: "Cleaning",
+  transport: "Transport",
+  airtime: "Airtime / data",
+  other: "Other",
+};
+
+/**
+ * `organizations/{orgId}/expenses/{id}` — append-only.
+ * "till": paid from the gate cash by whoever is on shift (reduces expected cash).
+ * "owner": paid by the owner outside the till (admins/managers record these).
+ */
+export interface Expense {
+  id: string;
+  category: ExpenseCategory;
+  amount: number;
+  note: string | null;
+  paidFrom: "till" | "owner";
+  shiftId: string | null;
+  branchId: string;
+  recordedBy: string;
+  recordedByName: string;
+  at: Date | null;
 }

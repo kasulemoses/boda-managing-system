@@ -11,7 +11,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { getClientFirebase } from "@/lib/firebase/client";
-import type { Customer, Payment, PaymentMethod, Shift } from "@/types/models";
+import type { Customer, Expense, Payment, PaymentMethod, Shift } from "@/types/models";
 import { commitWrite } from "./commit";
 import { paymentFromSnap } from "./converters";
 
@@ -71,12 +71,32 @@ export async function shiftPayments(orgId: string, shift: Shift): Promise<Paymen
   return snap.docs.map(paymentFromSnap).filter((p): p is Payment => p !== null);
 }
 
-export type ShiftTotals = { cash: number; mobile: number; expectedCash: number; count: number };
+export type ShiftTotals = {
+  cash: number;
+  mobile: number;
+  tillExpenses: number;
+  expectedCash: number;
+  count: number;
+};
 
-export function shiftTotals(shift: Shift, payments: Payment[]): ShiftTotals {
+/** Expected cash = starting cash + cash taken − expenses paid from the till. */
+export function shiftTotals(
+  shift: Shift,
+  payments: Payment[],
+  expenses: Expense[] = [],
+): ShiftTotals {
   const cash = payments.filter((p) => p.method === "cash").reduce((t, p) => t + p.amount, 0);
   const mobile = payments.filter((p) => p.method !== "cash").reduce((t, p) => t + p.amount, 0);
-  return { cash, mobile, expectedCash: shift.openingFloat + cash, count: payments.length };
+  const tillExpenses = expenses
+    .filter((e) => e.paidFrom === "till" && e.shiftId === shift.id)
+    .reduce((t, e) => t + e.amount, 0);
+  return {
+    cash,
+    mobile,
+    tillExpenses,
+    expectedCash: shift.openingFloat + cash - tillExpenses,
+    count: payments.length,
+  };
 }
 
 export async function closeShift(
@@ -95,6 +115,7 @@ export async function closeShift(
     closedAt: serverTimestamp(),
     expectedCash: totals.expectedCash,
     expectedMobile: totals.mobile,
+    tillExpenses: totals.tillExpenses,
     countedCash,
     cashVariance: variance,
     closeNote: note,

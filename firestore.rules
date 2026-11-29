@@ -555,7 +555,8 @@ service cloud.firestore {
           && resource.data.status == 'open'
           && request.resource.data.status == 'closed'
           && onlyChanges(['status', 'closedAt', 'expectedCash', 'expectedMobile', 'countedCash',
-                          'cashVariance', 'closeNote'])
+                          'cashVariance', 'closeNote', 'tillExpenses'])
+          && (request.resource.data.get('tillExpenses', 0) is int)
           && request.resource.data.closedAt == request.time
           && request.resource.data.expectedCash is int
           && request.resource.data.expectedMobile is int
@@ -595,6 +596,35 @@ service cloud.firestore {
           && request.resource.data.decidedAt == request.time
           && isMoney(request.resource.data.amount);
         allow delete: if false;
+      }
+
+      // Expenses. Append-only. From the till: anyone on shift, into their own
+      // open shift. Paid by the owner: admins and managers only.
+      match /expenses/{expenseId} {
+        allow read: if hasRole(orgId, ['admin', 'manager'])
+          || (isActiveMember(orgId) && resource.data.recordedBy == request.auth.uid);
+        allow create: if isActiveMember(orgId)
+          && request.resource.data.keys().hasOnly([
+              'category', 'amount', 'note', 'paidFrom', 'shiftId', 'branchId', 'recordedBy',
+              'recordedByName', 'at'])
+          && request.resource.data.category in ['rent', 'wages', 'security', 'electricity',
+              'fees', 'repairs', 'cleaning', 'transport', 'airtime', 'other']
+          && request.resource.data.amount is int
+          && request.resource.data.amount > 0
+          && request.resource.data.amount <= 10000000
+          && isOptionalText(request.resource.data.note, 200)
+          && request.resource.data.branchId is string
+          && request.resource.data.recordedBy == request.auth.uid
+          && request.resource.data.recordedByName is string
+          && request.resource.data.at == request.time
+          && (
+            (request.resource.data.paidFrom == 'till'
+              && isMyOpenShift(orgId, request.resource.data.shiftId))
+            || (request.resource.data.paidFrom == 'owner'
+              && request.resource.data.shiftId == null
+              && hasRole(orgId, ['admin', 'manager']))
+          );
+        allow update, delete: if false;
       }
 
       // Money received. Append-only. Staff see only what they took themselves;

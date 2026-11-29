@@ -11,7 +11,12 @@ import { Field } from "@/components/ui/field";
 import { Alert, Card } from "@/components/ui/misc";
 import { authErrorMessage } from "@/lib/auth/client-session";
 import { closeShift, shiftTotals } from "@/lib/data/shifts";
-import { useMyShift, useRecentShifts, useShiftPayments } from "@/lib/data/use-money";
+import {
+  useMyShift,
+  useRecentShifts,
+  useShiftExpenses,
+  useShiftPayments,
+} from "@/lib/data/use-money";
 import { formatMoney } from "@/lib/format";
 import { PAYMENT_METHOD_LABELS, type Shift } from "@/types/models";
 
@@ -78,12 +83,13 @@ function VarianceResult({ variance, currency }: { variance: number; currency: st
 function OpenShift({ shift, onClosed }: { shift: Shift; onClosed: (variance: number) => void }) {
   const { org, member } = useOrg();
   const payments = useShiftPayments(org.id, shift);
+  const expenses = useShiftExpenses(org.id, shift);
   const [counted, setCounted] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const currency = org.settings.currency;
-  const totals = payments ? shiftTotals(shift, payments) : null;
+  const totals = payments && expenses ? shiftTotals(shift, payments, expenses) : null;
 
   async function onClose(event: FormEvent) {
     event.preventDefault();
@@ -120,12 +126,13 @@ function OpenShift({ shift, onClosed }: { shift: Shift; onClosed: (variance: num
           Open since{" "}
           {shift.openedAt?.toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" })}
         </p>
-        <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {[
             ["Starting cash", shift.openingFloat],
             ["Cash taken", totals?.cash ?? null],
-            ["Mobile money", totals?.mobile ?? null],
+            ["Till expenses", totals ? -totals.tillExpenses : null],
             ["Cash expected", totals?.expectedCash ?? null],
+            ["Mobile money", totals?.mobile ?? null],
           ].map(([label, value]) => (
             <div key={label as string} className="rounded-xl bg-surface-muted p-3">
               <dt className="text-xs text-muted">{label}</dt>
@@ -169,7 +176,11 @@ function OpenShift({ shift, onClosed }: { shift: Shift; onClosed: (variance: num
         <h2 className="font-semibold">Close shift (cash-up)</h2>
         <p className="mt-1 text-sm text-muted">
           Count all the cash in the till, including the starting cash. Mobile money is checked
-          separately.
+          separately. Paid something from the till?{" "}
+          <Link href={`/o/${org.id}/expenses`} className="font-semibold text-brand">
+            Record the expense first
+          </Link>
+          .
         </p>
         <form onSubmit={onClose} className="mt-4 flex flex-col gap-3" noValidate>
           <Field
