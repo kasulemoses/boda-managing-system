@@ -13,6 +13,7 @@ import Link from "next/link";
 import { use, useEffect, useState, type FormEvent } from "react";
 import { useOrg } from "@/components/auth/org-provider";
 import { BIKE_FIELDS, BikeFields, pick } from "@/components/riders/form-fields";
+import { VisitHistory } from "@/components/sessions/visit-history";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Alert, Card } from "@/components/ui/misc";
@@ -179,6 +180,8 @@ export default function BikePage({ params }: PageProps<"/o/[orgId]/bikes/[plateK
           )}
         </Card>
       </section>
+
+      <VisitHistory field="plateKey" value={bike.plateKey} />
 
       {can("watchlist.manage") && (
         <WatchlistControl

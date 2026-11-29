@@ -567,6 +567,233 @@ describe("motorcycles", () => {
   });
 });
 
+describe("check-in, release and payments", () => {
+  const sessionData = (uid: string, overrides: Record<string, unknown> = {}) => ({
+    ticketNo: "K-0001",
+    offlineTicket: false,
+    branchId: "b1",
+    plateKey: "UEK123A",
+    plate: "UEK 123A",
+    category: "motorcycle",
+    customerId: "c1",
+    customerName: "Moses",
+    customerPhone: "256772123456",
+    rate: {
+      category: "motorcycle",
+      nightAmount: 1000,
+      dayAmount: 500,
+      nightStart: "19:00",
+      nightEnd: "07:00",
+      graceMinutes: 15,
+    },
+    timeZone: "Africa/Kampala",
+    belongings: ["helmet"],
+    belongingsNote: null,
+    flaggedAtCheckIn: false,
+    status: "parked",
+    checkInAt: serverTimestamp(),
+    checkInBy: uid,
+    checkInByName: uid,
+    checkOutAt: null,
+    checkOutBy: null,
+    checkOutByName: null,
+    fee: null,
+    amountPaid: 0,
+    belongingsReturned: null,
+    ...overrides,
+  });
+  const paymentData = (uid: string, overrides: Record<string, unknown> = {}) => ({
+    sessionId: "s1",
+    branchId: "b1",
+    plateKey: "UEK123A",
+    customerId: "c1",
+    amount: 1000,
+    method: "cash",
+    reference: null,
+    stage: "checkout",
+    receivedBy: uid,
+    receivedByName: uid,
+    at: serverTimestamp(),
+    ...overrides,
+  });
+  const release = (uid: string, overrides: Record<string, unknown> = {}) => ({
+    status: "released",
+    checkOutAt: serverTimestamp(),
+    checkOutBy: uid,
+    checkOutByName: uid,
+    fee: 1000,
+    amountPaid: 1000,
+    belongingsReturned: true,
+    ...overrides,
+  });
+
+  async function seed({ flagged = false, parked = false } = {}) {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, `organizations/${ORG}/motorcycles/UEK123A`), {
+        plateKey: "UEK123A",
+        plate: "UEK 123A",
+        category: "motorcycle",
+        make: null,
+        model: null,
+        colour: null,
+        chassisNo: null,
+        engineNo: null,
+        ownerName: null,
+        ownerPhone: null,
+        riderIds: ["c1"],
+        watchlist: { flagged, reason: flagged ? "stolen" : null, by: null, at: null },
+        parkedSessionId: parked ? "s1" : null,
+        createdBy: "staff",
+        createdAt: new Date("2026-01-01"),
+        updatedBy: "staff",
+        updatedAt: new Date("2026-01-01"),
+      });
+      if (parked) {
+        await setDoc(doc(db, `organizations/${ORG}/sessions/s1`), {
+          ...sessionData("staff"),
+          checkInAt: new Date("2026-01-01"),
+        });
+      }
+    });
+  }
+
+  it("staff check in a bike: counter, session, bike and payment in one transaction", async () => {
+    await seed();
+    const db = as("staff");
+    const batch = writeBatch(db as never);
+    batch.set(doc(db, `organizations/${ORG}/counters/b1`), {
+      value: 1,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(
+      doc(db, `organizations/${ORG}/sessions/s1`),
+      sessionData("staff", { amountPaid: 1000 }),
+    );
+    batch.update(doc(db, `organizations/${ORG}/motorcycles/UEK123A`), {
+      parkedSessionId: "s1",
+      updatedBy: "staff",
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(
+      doc(db, `organizations/${ORG}/payments/p1`),
+      paymentData("staff", { stage: "checkin" }),
+    );
+    await assertSucceeds(batch.commit());
+  });
+
+  it("ticket counters only go up by one", async () => {
+    const ref = doc(as("staff"), `organizations/${ORG}/counters/b1`);
+    await assertFails(setDoc(ref, { value: 5, updatedAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(ref, { value: 1, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(ref, { value: 1, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(ref, { value: 3, updatedAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(ref, { value: 2, updatedAt: serverTimestamp() }));
+  });
+
+  it("a bike already inside can't be checked in again", async () => {
+    await seed({ parked: true });
+    await assertFails(
+      updateDoc(doc(as("staff"), `organizations/${ORG}/motorcycles/UEK123A`), {
+        parkedSessionId: "s2",
+        updatedBy: "staff",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  it.each([
+    ["already released", { status: "released" }],
+    ["a pre-set fee", { fee: 500 }],
+    ["another staff member as checker", { checkInBy: "admin" }],
+    ["a bad phone", { customerPhone: "123" }],
+    ["an extra field", { discount: 100 }],
+  ])("rejects a new session with %s", async (_label, change) => {
+    await assertFails(
+      setDoc(doc(as("staff"), `organizations/${ORG}/sessions/s9`), sessionData("staff", change)),
+    );
+  });
+
+  it("outsiders can't check bikes in", async () => {
+    await assertFails(
+      setDoc(doc(as("stranger"), `organizations/${ORG}/sessions/s9`), sessionData("stranger")),
+    );
+  });
+
+  it("staff release a bike once; it can't be changed afterwards", async () => {
+    await seed({ parked: true });
+    const ref = doc(as("staff"), `organizations/${ORG}/sessions/s1`);
+    await assertSucceeds(updateDoc(ref, release("staff")));
+    await assertFails(updateDoc(ref, release("staff", { fee: 0 })));
+    await assertFails(deleteDoc(ref));
+  });
+
+  it("release can't lower what was already paid or touch other fields", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `organizations/${ORG}/sessions/s1`), {
+        ...sessionData("staff", { amountPaid: 1000 }),
+        checkInAt: new Date("2026-01-01"),
+      });
+    });
+    const ref = doc(as("staff"), `organizations/${ORG}/sessions/s1`);
+    await assertFails(updateDoc(ref, release("staff", { amountPaid: 0 })));
+    await assertFails(updateDoc(ref, { ...release("staff"), ticketNo: "K-9999" }));
+  });
+
+  it("only admins or managers can release a flagged bike", async () => {
+    await seed({ flagged: true, parked: true });
+    await assertFails(
+      updateDoc(doc(as("staff"), `organizations/${ORG}/sessions/s1`), release("staff")),
+    );
+    await assertSucceeds(
+      updateDoc(doc(as("manager"), `organizations/${ORG}/sessions/s1`), release("manager")),
+    );
+  });
+
+  it("payments: valid only, never edited, mobile money needs a transaction ID", async () => {
+    const pay = (id: string, overrides: Record<string, unknown> = {}) =>
+      setDoc(
+        doc(as("staff"), `organizations/${ORG}/payments/${id}`),
+        paymentData("staff", overrides),
+      );
+    await assertSucceeds(pay("p1"));
+    await assertSucceeds(pay("p2", { method: "mtn", reference: "MP123456" }));
+    await assertFails(pay("p3", { method: "mtn", reference: null }));
+    await assertFails(pay("p4", { amount: 0 }));
+    await assertFails(pay("p5", { amount: 10.5 }));
+    await assertFails(pay("p6", { receivedBy: "admin" }));
+    await assertFails(
+      updateDoc(doc(as("staff"), `organizations/${ORG}/payments/p1`), { amount: 1 }),
+    );
+    await assertFails(deleteDoc(doc(as("admin"), `organizations/${ORG}/payments/p1`)));
+  });
+
+  it("staff see only payments they took; admins and managers see all", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `organizations/${ORG}/payments/mine`), {
+        ...paymentData("staff"),
+        at: new Date(),
+      });
+      await setDoc(doc(ctx.firestore(), `organizations/${ORG}/payments/theirs`), {
+        ...paymentData("manager"),
+        at: new Date(),
+      });
+    });
+    await assertSucceeds(getDoc(doc(as("staff"), `organizations/${ORG}/payments/mine`)));
+    await assertFails(getDoc(doc(as("staff"), `organizations/${ORG}/payments/theirs`)));
+    await assertFails(getDocs(collection(as("staff"), `organizations/${ORG}/payments`)));
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(as("staff"), `organizations/${ORG}/payments`),
+          where("receivedBy", "==", "staff"),
+        ),
+      ),
+    );
+    await assertSucceeds(getDocs(collection(as("admin"), `organizations/${ORG}/payments`)));
+  });
+});
+
 describe("audit log", () => {
   it("members append entries as themselves only", async () => {
     const logs = collection(as("staff"), `organizations/${ORG}/auditLogs`);

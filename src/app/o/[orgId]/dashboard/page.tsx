@@ -11,7 +11,9 @@ import {
 import Link from "next/link";
 import { useOrg } from "@/components/auth/org-provider";
 import { Card } from "@/components/ui/misc";
+import { useTodayStats } from "@/lib/data/use-dashboard";
 import { useRates } from "@/lib/data/use-rates";
+import { useParkedSessions } from "@/lib/data/use-sessions";
 import { formatMoney } from "@/lib/format";
 
 export default function DashboardPage() {
@@ -20,14 +22,24 @@ export default function DashboardPage() {
   const rates = useRates(org.id);
   const pricesSet = !!rates?.motorcycle;
 
-  // Phase 1 will replace these with live figures for today.
+  const parked = useParkedSessions(org.id);
+  const today = useTodayStats(org.id, org.settings.timezone, member.uid, can("reports.view"));
+  const show = (n: number | null) => (n === null ? "…" : String(n));
+
   const stats = [
-    { label: "Inside now", value: "0", icon: Bike },
-    { label: "Brought in today", value: "0", icon: ArrowDownToLine },
-    { label: "Collected today", value: "0", icon: ArrowUpFromLine },
-    ...(can("reports.view")
-      ? [{ label: "Money today", value: formatMoney(0, currency), icon: Banknote }]
-      : []),
+    {
+      label: "Inside now",
+      value: show(parked?.length ?? null),
+      icon: Bike,
+      href: `/o/${org.id}/yard`,
+    },
+    { label: "Brought in today", value: show(today.broughtIn), icon: ArrowDownToLine },
+    { label: "Collected today", value: show(today.collected), icon: ArrowUpFromLine },
+    {
+      label: can("reports.view") ? "Money today" : "My takings today",
+      value: today.money === null ? "…" : formatMoney(today.money, currency),
+      icon: Banknote,
+    },
   ];
 
   const roadmap = [
@@ -38,7 +50,11 @@ export default function DashboardPage() {
       done: pricesSet,
       href: pricesSet ? undefined : `/o/${org.id}/settings/rates`,
     },
-    { label: "Bring in your first bike", done: false },
+    {
+      label: "Bring in your first bike",
+      done: (parked?.length ?? 0) > 0 || (today.broughtIn ?? 0) > 0,
+      href: `/o/${org.id}/check-in`,
+    },
     { label: "Close your first shift with cash-up", done: false },
   ];
 
@@ -51,13 +67,28 @@ export default function DashboardPage() {
       <p className="mt-1 text-muted">Here&apos;s {org.name} today.</p>
 
       <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        {stats.map(({ label, value, icon: Icon }) => (
-          <Card key={label} className="p-4 sm:p-5">
-            <Icon className="size-5 text-brand" aria-hidden="true" />
-            <p className="mt-3 text-xl font-bold tabular-nums sm:text-2xl">{value}</p>
-            <p className="text-xs text-muted sm:text-sm">{label}</p>
-          </Card>
-        ))}
+        {stats.map(({ label, value, icon: Icon, href }) => {
+          const body = (
+            <>
+              <Icon className="size-5 text-brand" aria-hidden="true" />
+              <p className="mt-3 text-xl font-bold tabular-nums sm:text-2xl">{value}</p>
+              <p className="text-xs text-muted sm:text-sm">{label}</p>
+            </>
+          );
+          return href ? (
+            <Link
+              key={label}
+              href={href}
+              className="block rounded-2xl hover:ring-2 hover:ring-brand/40"
+            >
+              <Card className="h-full p-4 sm:p-5">{body}</Card>
+            </Link>
+          ) : (
+            <Card key={label} className="p-4 sm:p-5">
+              {body}
+            </Card>
+          );
+        })}
       </div>
 
       {member.role === "admin" && (
@@ -71,7 +102,7 @@ export default function DashboardPage() {
                 ) : (
                   <Circle className="size-5 shrink-0 text-muted" aria-label="To do" />
                 )}
-                {href ? (
+                {href && !done ? (
                   <Link href={href} className="font-medium text-brand hover:underline">
                     {label}
                   </Link>

@@ -12,6 +12,7 @@ import {
   RIDER_FIELDS,
   RiderFields,
 } from "@/components/riders/form-fields";
+import { VisitHistory } from "@/components/sessions/visit-history";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/misc";
 import { authErrorMessage } from "@/lib/auth/client-session";
@@ -215,9 +216,7 @@ export default function RiderPage({ params }: PageProps<"/o/[orgId]/customers/[c
         </Card>
       </section>
 
-      <p className="mt-6 text-sm text-muted">
-        Parking visits and payments will show here once bringing bikes in is built.
-      </p>
+      <VisitHistory field="customerId" value={rider.id} />
     </div>
   );
 }

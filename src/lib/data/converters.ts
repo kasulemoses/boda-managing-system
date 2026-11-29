@@ -6,6 +6,9 @@ import {
   type Customer,
   type Member,
   type Motorcycle,
+  type ParkingSession,
+  type Payment,
+  type PaymentMethod,
   type Organization,
   type Rate,
   type VehicleCategory,
@@ -126,6 +129,7 @@ export function motorcycleFromSnap(snap: DocumentSnapshot): Motorcycle | null {
     ownerName: data.ownerName ?? null,
     ownerPhone: data.ownerPhone ?? null,
     riderIds: Array.isArray(data.riderIds) ? data.riderIds : [],
+    parkedSessionId: data.parkedSessionId ?? null,
     watchlist: {
       flagged: data.watchlist?.flagged === true,
       reason: data.watchlist?.reason ?? null,
@@ -135,5 +139,64 @@ export function motorcycleFromSnap(snap: DocumentSnapshot): Motorcycle | null {
     createdAt: toDate(data.createdAt),
     createdBy: data.createdBy ?? "",
     updatedAt: toDate(data.updatedAt),
+  };
+}
+
+export function sessionFromSnap(snap: DocumentSnapshot): ParkingSession | null {
+  // "estimate" shows the local time for writes still waiting to sync (offline).
+  const d = snap.data({ serverTimestamps: "estimate" });
+  if (!d) return null;
+  return {
+    id: snap.id,
+    ticketNo: d.ticketNo ?? "",
+    offlineTicket: d.offlineTicket === true,
+    branchId: d.branchId ?? "",
+    plateKey: d.plateKey ?? "",
+    plate: d.plate ?? d.plateKey ?? "",
+    category: d.category ?? "motorcycle",
+    customerId: d.customerId ?? "",
+    customerName: d.customerName ?? "",
+    customerPhone: d.customerPhone ?? "",
+    rate: {
+      category: d.rate?.category ?? d.category ?? "motorcycle",
+      nightAmount: Number(d.rate?.nightAmount ?? 0),
+      dayAmount: Number(d.rate?.dayAmount ?? 0),
+      nightStart: d.rate?.nightStart ?? "19:00",
+      nightEnd: d.rate?.nightEnd ?? "07:00",
+      graceMinutes: Number(d.rate?.graceMinutes ?? 0),
+    },
+    timeZone: d.timeZone ?? "Africa/Kampala",
+    belongings: Array.isArray(d.belongings) ? d.belongings : [],
+    belongingsNote: d.belongingsNote ?? null,
+    flaggedAtCheckIn: d.flaggedAtCheckIn === true,
+    status: d.status === "released" ? "released" : "parked",
+    checkInAt: toDate(d.checkInAt),
+    checkInBy: d.checkInBy ?? "",
+    checkInByName: d.checkInByName ?? "",
+    checkOutAt: toDate(d.checkOutAt),
+    checkOutBy: d.checkOutBy ?? null,
+    checkOutByName: d.checkOutByName ?? null,
+    fee: d.fee ?? null,
+    amountPaid: Number(d.amountPaid ?? 0),
+    belongingsReturned: d.belongingsReturned ?? null,
+  };
+}
+
+export function paymentFromSnap(snap: DocumentSnapshot): Payment | null {
+  const d = snap.data({ serverTimestamps: "estimate" });
+  if (!d) return null;
+  return {
+    id: snap.id,
+    sessionId: d.sessionId ?? "",
+    branchId: d.branchId ?? "",
+    plateKey: d.plateKey ?? "",
+    customerId: d.customerId ?? "",
+    amount: Number(d.amount ?? 0),
+    method: (["cash", "mtn", "airtel"].includes(d.method) ? d.method : "cash") as PaymentMethod,
+    reference: d.reference ?? null,
+    stage: d.stage === "checkin" ? "checkin" : "checkout",
+    receivedBy: d.receivedBy ?? "",
+    receivedByName: d.receivedByName ?? "",
+    at: toDate(d.at),
   };
 }

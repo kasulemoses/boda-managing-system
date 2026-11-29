@@ -148,7 +148,7 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasOnly([
           'plateKey', 'plate', 'category', 'make', 'model', 'colour', 'chassisNo', 'engineNo',
-          'ownerName', 'ownerPhone', 'riderIds', 'watchlist',
+          'ownerName', 'ownerPhone', 'riderIds', 'watchlist', 'parkedSessionId',
           'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && plateKey.matches('^[A-Z0-9]{3,10}$')
         && d.plateKey == plateKey
@@ -162,7 +162,8 @@ service cloud.firestore {
         && isOptionalText(d.ownerName, 80)
         && isOptionalPhone(d.ownerPhone)
         && d.riderIds is list && d.riderIds.size() <= 20
-        && d.watchlist is map && d.watchlist.flagged is bool;
+        && d.watchlist is map && d.watchlist.flagged is bool
+        && (d.get('parkedSessionId', null) == null || d.parkedSessionId is string);
     }
 
     function isValidKyc() {
@@ -171,6 +172,64 @@ service cloud.firestore {
         && d.nin is string && d.nin.matches('^[A-Z0-9]{14}$')
         && d.updatedBy == request.auth.uid
         && d.updatedAt == request.time;
+    }
+
+    function isFlagged(orgId, plateKey) {
+      let bike = /databases/$(database)/documents/organizations/$(orgId)/motorcycles/$(plateKey);
+      return exists(bike) && get(bike).data.watchlist.flagged == true;
+    }
+
+    function isValidNewSession() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'ticketNo', 'offlineTicket', 'branchId', 'plateKey', 'plate', 'category',
+          'customerId', 'customerName', 'customerPhone', 'rate', 'timeZone', 'belongings',
+          'belongingsNote', 'flaggedAtCheckIn', 'status', 'checkInAt', 'checkInBy',
+          'checkInByName', 'checkOutAt', 'checkOutBy', 'checkOutByName', 'fee', 'amountPaid',
+          'belongingsReturned'])
+        && d.ticketNo is string && d.ticketNo.size() > 0 && d.ticketNo.size() <= 16
+        && d.offlineTicket is bool
+        && d.branchId is string
+        && d.plateKey is string && d.plateKey.matches('^[A-Z0-9]{3,10}$')
+        && d.category in ['motorcycle', 'tuktuk', 'bicycle', 'car']
+        && d.customerId is string
+        && d.customerName is string
+        && isPhone(d.customerPhone)
+        && d.rate is map
+        && isMoney(d.rate.nightAmount) && isMoney(d.rate.dayAmount)
+        && isTimeOfDay(d.rate.nightStart) && isTimeOfDay(d.rate.nightEnd)
+        && d.rate.graceMinutes is int
+        && d.timeZone is string
+        && d.belongings is list && d.belongings.size() <= 20
+        && isOptionalText(d.belongingsNote, 200)
+        && d.flaggedAtCheckIn is bool
+        && d.status == 'parked'
+        && d.checkInAt == request.time
+        && d.checkInBy == request.auth.uid
+        && d.checkInByName is string
+        && d.checkOutAt == null && d.checkOutBy == null && d.checkOutByName == null
+        && d.fee == null
+        && d.belongingsReturned == null
+        && isMoney(d.amountPaid);
+    }
+
+    function isValidPayment() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'sessionId', 'branchId', 'plateKey', 'customerId', 'amount', 'method', 'reference',
+          'stage', 'receivedBy', 'receivedByName', 'at'])
+        && d.sessionId is string
+        && d.branchId is string
+        && d.plateKey is string
+        && d.customerId is string
+        && d.amount is int && d.amount > 0 && d.amount <= 10000000
+        && d.method in ['cash', 'mtn', 'airtel']
+        && (d.method == 'cash' || (d.reference is string && d.reference.size() >= 4))
+        && isOptionalText(d.reference, 40)
+        && d.stage in ['checkin', 'checkout']
+        && d.receivedBy == request.auth.uid
+        && d.receivedByName is string
+        && d.at == request.time;
     }
 
     // ---------- users ----------
@@ -300,14 +359,66 @@ service cloud.firestore {
         allow create: if isActiveMember(orgId)
           && isValidMotorcycle(plateKey)
           && request.resource.data.watchlist.flagged == false
+          && request.resource.data.get('parkedSessionId', null) == null
           && isFreshCreate();
         allow update: if isActiveMember(orgId)
           && isValidMotorcycle(plateKey)
           && request.resource.data.plate == resource.data.plate
           && isFreshUpdate()
           && (request.resource.data.watchlist == resource.data.watchlist
-              || hasRole(orgId, ['admin', 'manager']));
+              || hasRole(orgId, ['admin', 'manager']))
+          // A bike already inside can't be checked in again.
+          && (request.resource.data.get('parkedSessionId', null) == null
+              || resource.data.get('parkedSessionId', null) == null
+              || request.resource.data.parkedSessionId == resource.data.parkedSessionId);
         allow delete: if false;
+      }
+
+      // Ticket counter per branch: can only go up by exactly one.
+      match /counters/{branchId} {
+        allow read: if isActiveMember(orgId);
+        allow create: if isActiveMember(orgId)
+          && request.resource.data.keys().hasOnly(['value', 'updatedAt'])
+          && request.resource.data.value == 1;
+        allow update: if isActiveMember(orgId)
+          && request.resource.data.keys().hasOnly(['value', 'updatedAt'])
+          && request.resource.data.value == resource.data.value + 1;
+        allow delete: if false;
+      }
+
+      // Parking sessions (one stay of one bike).
+      match /sessions/{sessionId} {
+        allow read: if isActiveMember(orgId);
+
+        allow create: if isActiveMember(orgId)
+          && isValidNewSession();
+
+        // Release: parked -> released, only the checkout fields change.
+        // A bike on the watchlist can only be released by an admin or manager.
+        allow update: if isActiveMember(orgId)
+          && resource.data.status == 'parked'
+          && request.resource.data.status == 'released'
+          && onlyChanges(['status', 'checkOutAt', 'checkOutBy', 'checkOutByName', 'fee',
+                          'amountPaid', 'belongingsReturned'])
+          && request.resource.data.checkOutBy == request.auth.uid
+          && request.resource.data.checkOutAt == request.time
+          && request.resource.data.checkOutByName is string
+          && isMoney(request.resource.data.fee)
+          && request.resource.data.amountPaid is int
+          && request.resource.data.amountPaid >= resource.data.amountPaid
+          && request.resource.data.belongingsReturned is bool
+          && (!isFlagged(orgId, resource.data.plateKey) || hasRole(orgId, ['admin', 'manager']));
+
+        allow delete: if false;
+      }
+
+      // Money received. Append-only. Staff see only what they took themselves;
+      // business totals are for admins and managers.
+      match /payments/{paymentId} {
+        allow read: if hasRole(orgId, ['admin', 'manager'])
+          || (isActiveMember(orgId) && resource.data.receivedBy == request.auth.uid);
+        allow create: if isActiveMember(orgId) && isValidPayment();
+        allow update, delete: if false;
       }
 
       // Append-only audit trail.

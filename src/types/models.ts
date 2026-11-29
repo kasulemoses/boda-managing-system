@@ -161,7 +161,86 @@ export interface Motorcycle {
   /** Riders allowed to bring and collect this bike. */
   riderIds: string[];
   watchlist: Watchlist;
+  /** The open parking session while the bike is inside; null otherwise. */
+  parkedSessionId: string | null;
   createdAt: Date | null;
   createdBy: string;
   updatedAt: Date | null;
+}
+
+export const BELONGINGS = [
+  "helmet",
+  "second helmet",
+  "reflector jacket",
+  "raincoat",
+  "bag",
+  "phone charger",
+] as const;
+
+export const PAYMENT_METHODS = ["cash", "mtn", "airtel"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "Cash",
+  mtn: "MTN MoMo",
+  airtel: "Airtel Money",
+};
+
+export type SessionStatus = "parked" | "released";
+
+/** Price plan copied onto a session at check-in, so later price changes don't affect it. */
+export type RateSnapshot = {
+  category: VehicleCategory;
+  nightAmount: number;
+  dayAmount: number;
+  nightStart: string;
+  nightEnd: string;
+  graceMinutes: number;
+};
+
+/** `organizations/{orgId}/sessions/{sessionId}` — one stay of one bike. */
+export interface ParkingSession {
+  id: string;
+  /** Written on the paper slip, e.g. "K-0042" (or "K-X7Q2" if issued offline). */
+  ticketNo: string;
+  offlineTicket: boolean;
+  branchId: string;
+  plateKey: string;
+  plate: string;
+  category: VehicleCategory;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  rate: RateSnapshot;
+  timeZone: string;
+  belongings: string[];
+  belongingsNote: string | null;
+  flaggedAtCheckIn: boolean;
+  status: SessionStatus;
+  checkInAt: Date | null;
+  checkInBy: string;
+  checkInByName: string;
+  checkOutAt: Date | null;
+  checkOutBy: string | null;
+  checkOutByName: string | null;
+  /** Final fee, set at release. */
+  fee: number | null;
+  amountPaid: number;
+  belongingsReturned: boolean | null;
+}
+
+/** `organizations/{orgId}/payments/{paymentId}` — append-only money record. */
+export interface Payment {
+  id: string;
+  sessionId: string;
+  branchId: string;
+  plateKey: string;
+  customerId: string;
+  amount: number;
+  method: PaymentMethod;
+  /** Mobile-money transaction ID. */
+  reference: string | null;
+  stage: "checkin" | "checkout";
+  receivedBy: string;
+  receivedByName: string;
+  at: Date | null;
 }

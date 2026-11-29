@@ -10,6 +10,7 @@ import {
   type WriteBatch,
 } from "firebase/firestore";
 import { getClientFirebase } from "@/lib/firebase/client";
+import { commitWrite } from "./commit";
 import { formatPlate, plateKey } from "@/lib/plates";
 import { searchTokensFor } from "@/lib/search";
 import type { BikeInput, RiderInput } from "@/lib/validation/riders";
@@ -69,10 +70,11 @@ async function addBike(
   const key = plateKey(bike.plate);
   if (!key) throw new Error("Enter a valid number plate.");
   const ref = doc(db(), "organizations", orgId, "motorcycles", key);
-  const existing = await getDoc(ref);
+  // Offline, an uncached bike can't be looked up; treat it as new.
+  const existing = await getDoc(ref).catch(() => null);
   const now = serverTimestamp();
 
-  if (existing.exists()) {
+  if (existing?.exists()) {
     batch.update(ref, {
       riderIds: arrayUnion(customerId),
       updatedAt: now,
@@ -122,7 +124,7 @@ export async function registerRider(
   audit(batch, orgId, actor, "customer.created", ref.path, { name: rider.name });
 
   const bikeResult = bike ? await addBike(batch, orgId, actor, ref.id, bike) : null;
-  await batch.commit();
+  await commitWrite(batch);
   return { customerId: ref.id, bike: bikeResult };
 }
 
@@ -139,7 +141,7 @@ export async function updateRider(
   batch.update(ref, { ...riderFields(rider), updatedAt: serverTimestamp(), updatedBy: actor.uid });
   if (canEditNin && rider.nin) writeKyc(batch, orgId, customerId, actor, rider.nin);
   audit(batch, orgId, actor, "customer.updated", ref.path, { name: rider.name });
-  await batch.commit();
+  await commitWrite(batch);
 }
 
 /** Add another bike to an existing rider. */
@@ -151,7 +153,7 @@ export async function addBikeToRider(
 ) {
   const batch = writeBatch(db());
   const result = await addBike(batch, orgId, actor, customerId, bike);
-  await batch.commit();
+  await commitWrite(batch);
   return result;
 }
 
@@ -166,7 +168,7 @@ export async function updateBike(
   const ref = doc(db(), "organizations", orgId, "motorcycles", key);
   batch.update(ref, { ...bike, updatedAt: serverTimestamp(), updatedBy: actor.uid });
   audit(batch, orgId, actor, "motorcycle.updated", ref.path, { plate: key });
-  await batch.commit();
+  await commitWrite(batch);
 }
 
 /** Flag or clear a bike on the watchlist (admins and managers only). */
@@ -190,5 +192,5 @@ export async function setWatchlist(
     plate: key,
     reason,
   });
-  await batch.commit();
+  await commitWrite(batch);
 }
