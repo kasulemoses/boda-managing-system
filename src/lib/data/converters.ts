@@ -7,8 +7,11 @@ import {
   type Member,
   type Motorcycle,
   type ParkingSession,
+  type Approval,
   type Payment,
   type PaymentMethod,
+  type SessionStatus,
+  type Shift,
   type Organization,
   type Rate,
   type VehicleCategory,
@@ -169,7 +172,9 @@ export function sessionFromSnap(snap: DocumentSnapshot): ParkingSession | null {
     belongings: Array.isArray(d.belongings) ? d.belongings : [],
     belongingsNote: d.belongingsNote ?? null,
     flaggedAtCheckIn: d.flaggedAtCheckIn === true,
-    status: d.status === "released" ? "released" : "parked",
+    status: (["parked", "pending_approval", "released", "void"].includes(d.status)
+      ? d.status
+      : "parked") as SessionStatus,
     checkInAt: toDate(d.checkInAt),
     checkInBy: d.checkInBy ?? "",
     checkInByName: d.checkInByName ?? "",
@@ -178,6 +183,8 @@ export function sessionFromSnap(snap: DocumentSnapshot): ParkingSession | null {
     checkOutByName: d.checkOutByName ?? null,
     fee: d.fee ?? null,
     amountPaid: Number(d.amountPaid ?? 0),
+    creditAmount: d.creditAmount ?? null,
+    pendingApprovalId: d.pendingApprovalId ?? null,
     belongingsReturned: d.belongingsReturned ?? null,
   };
 }
@@ -187,16 +194,61 @@ export function paymentFromSnap(snap: DocumentSnapshot): Payment | null {
   if (!d) return null;
   return {
     id: snap.id,
-    sessionId: d.sessionId ?? "",
+    sessionId: d.sessionId ?? null,
     branchId: d.branchId ?? "",
     plateKey: d.plateKey ?? "",
     customerId: d.customerId ?? "",
     amount: Number(d.amount ?? 0),
     method: (["cash", "mtn", "airtel"].includes(d.method) ? d.method : "cash") as PaymentMethod,
     reference: d.reference ?? null,
-    stage: d.stage === "checkin" ? "checkin" : "checkout",
+    stage: d.stage === "checkin" || d.stage === "debt" ? d.stage : "checkout",
+    shiftId: d.shiftId ?? "",
     receivedBy: d.receivedBy ?? "",
     receivedByName: d.receivedByName ?? "",
     at: toDate(d.at),
+  };
+}
+
+export function shiftFromSnap(snap: DocumentSnapshot): Shift | null {
+  const d = snap.data({ serverTimestamps: "estimate" });
+  if (!d) return null;
+  return {
+    id: snap.id,
+    staffId: d.staffId ?? "",
+    staffName: d.staffName ?? "",
+    branchId: d.branchId ?? "",
+    status: d.status === "closed" ? "closed" : "open",
+    openedAt: toDate(d.openedAt),
+    openingFloat: Number(d.openingFloat ?? 0),
+    closedAt: toDate(d.closedAt),
+    expectedCash: d.expectedCash ?? null,
+    expectedMobile: d.expectedMobile ?? null,
+    countedCash: d.countedCash ?? null,
+    cashVariance: d.cashVariance ?? null,
+    closeNote: d.closeNote ?? null,
+  };
+}
+
+export function approvalFromSnap(snap: DocumentSnapshot): Approval | null {
+  const d = snap.data({ serverTimestamps: "estimate" });
+  if (!d) return null;
+  return {
+    id: snap.id,
+    kind: d.kind === "void" ? "void" : "credit",
+    status: d.status === "approved" || d.status === "rejected" ? d.status : "pending",
+    sessionId: d.sessionId ?? "",
+    ticketNo: d.ticketNo ?? "",
+    plateKey: d.plateKey ?? "",
+    plate: d.plate ?? "",
+    customerId: d.customerId ?? "",
+    customerName: d.customerName ?? "",
+    amount: Number(d.amount ?? 0),
+    reason: d.reason ?? "",
+    requestedBy: d.requestedBy ?? "",
+    requestedByName: d.requestedByName ?? "",
+    requestedAt: toDate(d.requestedAt),
+    decidedBy: d.decidedBy ?? null,
+    decidedByName: d.decidedByName ?? null,
+    decidedAt: toDate(d.decidedAt),
   };
 }

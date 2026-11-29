@@ -30,7 +30,13 @@ function writerOf(w: Transaction | WriteBatch): Writer {
   };
 }
 
-export type PaymentInput = { amount: number; method: PaymentMethod; reference: string | null };
+export type PaymentInput = {
+  amount: number;
+  method: PaymentMethod;
+  reference: string | null;
+  /** The receiver's open shift. */
+  shiftId: string;
+};
 
 export class AlreadyParkedError extends Error {
   constructor(public sessionId: string) {
@@ -112,6 +118,8 @@ function writeCheckIn(
     checkOutByName: null,
     fee: null,
     amountPaid: input.prepay?.amount ?? 0,
+    creditAmount: null,
+    pendingApprovalId: null,
     belongingsReturned: null,
   });
   w.update(bikeRef, { parkedSessionId: sessionRef.id, updatedAt: now, updatedBy: actor.uid });
@@ -126,6 +134,7 @@ function writeCheckIn(
       method: input.prepay.method,
       reference: input.prepay.reference,
       stage: "checkin",
+      shiftId: input.prepay.shiftId,
       receivedBy: actor.uid,
       receivedByName: actor.displayName,
       at: now,
@@ -228,6 +237,7 @@ export async function releaseBike(
       method: release.payment.method,
       reference: release.payment.reference,
       stage: "checkout",
+      shiftId: release.payment.shiftId,
       receivedBy: actor.uid,
       receivedByName: actor.displayName,
       at: now,

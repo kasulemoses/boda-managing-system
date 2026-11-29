@@ -1,6 +1,16 @@
 "use client";
 
-import { Bike, House, LogOut, PlusCircle, Settings, UserCog, Users } from "lucide-react";
+import {
+  Bike,
+  ClipboardCheck,
+  Clock,
+  House,
+  LogOut,
+  PlusCircle,
+  Settings,
+  UserCog,
+  Users,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -8,6 +18,7 @@ import { useOrg } from "@/components/auth/org-provider";
 import { Logo } from "@/components/ui/misc";
 import { signOut } from "@/lib/auth/client-session";
 import { ROLE_LABELS } from "@/lib/auth/roles";
+import { usePendingApprovals } from "@/lib/data/use-money";
 import { cn } from "@/lib/cn";
 import { NAV_ITEMS, type NavIconName } from "./nav-items";
 
@@ -16,6 +27,8 @@ const ICONS: Record<NavIconName, typeof House> = {
   yard: Bike,
   checkin: PlusCircle,
   customers: Users,
+  shift: Clock,
+  approvals: ClipboardCheck,
   staff: UserCog,
   settings: Settings,
 };
@@ -33,6 +46,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const orgName = org.name;
   const userName = member.displayName || "Staff";
   const role = member.role;
+  const pendingApprovals = usePendingApprovals(org.id, can("approvals.decide"))?.length ?? 0;
+  const badgeFor = (icon: NavIconName) => (icon === "approvals" ? pendingApprovals : 0);
   const pathname = usePathname();
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
@@ -68,7 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 title={label}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex min-h-11 items-center justify-center gap-3 rounded-xl px-3 text-sm font-medium lg:justify-start",
+                  "relative flex min-h-11 items-center justify-center gap-3 rounded-xl px-3 text-sm font-medium lg:justify-start",
                   active
                     ? "bg-brand-soft text-brand-strong"
                     : "text-muted hover:bg-surface-muted hover:text-foreground",
@@ -76,6 +91,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 <Icon className="size-5 shrink-0" aria-hidden="true" />
                 <span className="sr-only lg:not-sr-only">{label}</span>
+                {badgeFor(icon) > 0 && (
+                  <span
+                    className="min-w-5 rounded-full bg-accent px-1.5 text-center text-xs font-bold text-black max-lg:absolute max-lg:top-0.5 max-lg:right-1 lg:ml-auto"
+                    aria-label={`${badgeFor(icon)} waiting`}
+                  >
+                    {badgeFor(icon)}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -111,7 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="flex shrink-0 items-center gap-1 md:hidden">
             {items
-              .filter((item) => item.icon === "staff" || item.icon === "settings")
+              .filter((item) => item.icon === "approvals" || item.icon === "settings")
               .map(({ href, label, icon }) => {
                 const Icon = ICONS[icon];
                 return (
@@ -120,11 +143,16 @@ export function AppShell({ children }: { children: ReactNode }) {
                     href={href}
                     aria-label={label}
                     className={cn(
-                      "flex size-11 items-center justify-center rounded-xl hover:bg-surface-muted",
+                      "relative flex size-11 items-center justify-center rounded-xl hover:bg-surface-muted",
                       isActive(href) ? "text-brand" : "text-muted",
                     )}
                   >
                     <Icon className="size-5" aria-hidden="true" />
+                    {badgeFor(icon) > 0 && (
+                      <span className="absolute top-1 right-1 min-w-4 rounded-full bg-accent px-1 text-center text-[10px] leading-4 font-bold text-black">
+                        {badgeFor(icon)}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -152,7 +180,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         <ul className="mx-auto flex max-w-lg items-stretch justify-around">
           {items
-            .filter((item) => item.icon !== "settings" && item.icon !== "staff")
+            .filter((item) => ["home", "yard", "checkin", "customers"].includes(item.icon))
             .map(({ href, label, icon, primary }) => {
               const Icon = ICONS[icon];
               const active = isActive(href);

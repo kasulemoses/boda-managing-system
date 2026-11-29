@@ -12,6 +12,7 @@ import {
   RIDER_FIELDS,
   RiderFields,
 } from "@/components/riders/form-fields";
+import { CollectDebt } from "@/components/sessions/collect-debt";
 import { VisitHistory } from "@/components/sessions/visit-history";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/misc";
@@ -124,6 +125,8 @@ export default function RiderPage({ params }: PageProps<"/o/[orgId]/customers/[c
           <Alert tone="info">{notice}</Alert>
         </div>
       )}
+
+      <CollectDebt rider={rider} />
 
       {mode === "edit" ? (
         <EditRider

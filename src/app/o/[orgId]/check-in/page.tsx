@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { useOrg } from "@/components/auth/org-provider";
 import { PaymentFields } from "@/components/sessions/payment-fields";
+import { ShiftGate } from "@/components/shifts/shift-gate";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Alert, Card } from "@/components/ui/misc";
@@ -29,6 +30,7 @@ import {
   type Customer,
   type Motorcycle,
   type PaymentMethod,
+  type Shift,
   type VehicleCategory,
 } from "@/types/models";
 
@@ -62,11 +64,20 @@ export default function CheckInPage() {
     <div className="mx-auto w-full max-w-2xl">
       <title>{`Bring in · ${org.name}`}</title>
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Bring a bike in</h1>
-      {lookup ? (
-        <CheckInDetails lookup={lookup} onBack={() => setLookup(null)} onDone={setDone} />
-      ) : (
-        <PlateStep onFound={setLookup} />
-      )}
+      <ShiftGate>
+        {(shift) =>
+          lookup ? (
+            <CheckInDetails
+              lookup={lookup}
+              shift={shift}
+              onBack={() => setLookup(null)}
+              onDone={setDone}
+            />
+          ) : (
+            <PlateStep onFound={setLookup} />
+          )
+        }
+      </ShiftGate>
     </div>
   );
 }
@@ -156,10 +167,12 @@ function PlateStep({ onFound }: { onFound: (lookup: Lookup) => void }) {
 
 function CheckInDetails({
   lookup,
+  shift,
   onBack,
   onDone,
 }: {
   lookup: Lookup;
+  shift: Shift;
   onBack: () => void;
   onDone: (done: Done) => void;
 }) {
@@ -303,6 +316,7 @@ function CheckInDetails({
                 amount: prepayAmount,
                 method,
                 reference: method === "cash" ? null : reference.trim(),
+                shiftId: shift.id,
               }
             : null,
       });

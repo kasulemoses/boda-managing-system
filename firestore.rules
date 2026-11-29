@@ -132,7 +132,8 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasOnly([
           'name', 'phone', 'altPhone', 'nextOfKinName', 'nextOfKinPhone', 'stage', 'notes',
-          'balance', 'searchTokens', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+          'balance', 'searchTokens', 'lastDebtPaymentId',
+          'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && d.name is string && d.name.size() >= 2 && d.name.size() <= 80
         && isPhone(d.phone)
         && isOptionalPhone(d.altPhone)
@@ -174,9 +175,105 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    function docPath(orgId, collectionName, id) {
+      return /databases/$(database)/documents/organizations/$(orgId)/$(collectionName)/$(id);
+    }
+
+    // Every payment must go into the receiver's own, currently open shift.
+    function isMyOpenShift(orgId, shiftId) {
+      let shift = docPath(orgId, 'shifts', shiftId);
+      return shiftId is string
+        && exists(shift)
+        && get(shift).data.staffId == request.auth.uid
+        && get(shift).data.status == 'open';
+    }
+
     function isFlagged(orgId, plateKey) {
       let bike = /databases/$(database)/documents/organizations/$(orgId)/motorcycles/$(plateKey);
       return exists(bike) && get(bike).data.watchlist.flagged == true;
+    }
+
+    // parked -> released, paid in full. A bike on the watchlist can only be
+    // released by an admin or manager.
+    function isStaffRelease(orgId) {
+      let d = request.resource.data;
+      return resource.data.status == 'parked'
+        && d.status == 'released'
+        && onlyChanges(['status', 'checkOutAt', 'checkOutBy', 'checkOutByName', 'fee',
+                        'amountPaid', 'belongingsReturned'])
+        && d.checkOutBy == request.auth.uid
+        && d.checkOutAt == request.time
+        && d.checkOutByName is string
+        && isMoney(d.fee)
+        && d.amountPaid is int
+        && d.amountPaid >= resource.data.amountPaid
+        && d.belongingsReturned is bool
+        && (!isFlagged(orgId, resource.data.plateKey) || hasRole(orgId, ['admin', 'manager']));
+    }
+
+    // parked -> pending_approval, together with a new pending approval request.
+    // A void can only be requested while nothing has been paid.
+    function isApprovalRequest(orgId, sessionId) {
+      let d = request.resource.data;
+      let approval = docPath(orgId, 'approvals', d.pendingApprovalId);
+      return resource.data.status == 'parked'
+        && d.status == 'pending_approval'
+        && onlyChanges(['status', 'pendingApprovalId'])
+        && d.pendingApprovalId is string
+        && existsAfter(approval)
+        && getAfter(approval).data.sessionId == sessionId
+        && getAfter(approval).data.status == 'pending'
+        && getAfter(approval).data.requestedBy == request.auth.uid
+        && (getAfter(approval).data.kind != 'void' || resource.data.amountPaid == 0);
+    }
+
+    function decidedApproval(orgId) {
+      return getAfter(docPath(orgId, 'approvals', resource.data.pendingApprovalId)).data;
+    }
+
+    // Admin rejects: back to parked so staff collect payment.
+    function isApprovalRejected(orgId) {
+      return hasRole(orgId, ['admin'])
+        && resource.data.status == 'pending_approval'
+        && request.resource.data.status == 'parked'
+        && onlyChanges(['status', 'pendingApprovalId'])
+        && request.resource.data.pendingApprovalId == null
+        && decidedApproval(orgId).status == 'rejected';
+    }
+
+    // Admin approves credit: released, unpaid part recorded as credit.
+    function isCreditApproved(orgId) {
+      let d = request.resource.data;
+      return hasRole(orgId, ['admin'])
+        && resource.data.status == 'pending_approval'
+        && d.status == 'released'
+        && onlyChanges(['status', 'pendingApprovalId', 'checkOutAt', 'checkOutBy',
+                        'checkOutByName', 'fee', 'creditAmount', 'belongingsReturned'])
+        && d.pendingApprovalId == null
+        && d.checkOutBy == request.auth.uid
+        && d.checkOutAt == request.time
+        && isMoney(d.fee)
+        && isMoney(d.creditAmount)
+        && ((d.fee >= resource.data.amountPaid && d.creditAmount == d.fee - resource.data.amountPaid)
+            || (d.fee < resource.data.amountPaid && d.creditAmount == 0))
+        && decidedApproval(orgId).status == 'approved'
+        && decidedApproval(orgId).kind == 'credit';
+    }
+
+    // Admin approves a void: the entry is cancelled with no fee.
+    function isVoidApproved(orgId) {
+      let d = request.resource.data;
+      return hasRole(orgId, ['admin'])
+        && resource.data.status == 'pending_approval'
+        && d.status == 'void'
+        && onlyChanges(['status', 'pendingApprovalId', 'checkOutAt', 'checkOutBy',
+                        'checkOutByName', 'fee'])
+        && d.pendingApprovalId == null
+        && d.checkOutBy == request.auth.uid
+        && d.checkOutAt == request.time
+        && d.fee == 0
+        && decidedApproval(orgId).status == 'approved'
+        && decidedApproval(orgId).kind == 'void';
     }
 
     function isValidNewSession() {
@@ -186,7 +283,7 @@ service cloud.firestore {
           'customerId', 'customerName', 'customerPhone', 'rate', 'timeZone', 'belongings',
           'belongingsNote', 'flaggedAtCheckIn', 'status', 'checkInAt', 'checkInBy',
           'checkInByName', 'checkOutAt', 'checkOutBy', 'checkOutByName', 'fee', 'amountPaid',
-          'belongingsReturned'])
+          'creditAmount', 'pendingApprovalId', 'belongingsReturned'])
         && d.ticketNo is string && d.ticketNo.size() > 0 && d.ticketNo.size() <= 16
         && d.offlineTicket is bool
         && d.branchId is string
@@ -209,24 +306,27 @@ service cloud.firestore {
         && d.checkInByName is string
         && d.checkOutAt == null && d.checkOutBy == null && d.checkOutByName == null
         && d.fee == null
+        && d.creditAmount == null
+        && d.pendingApprovalId == null
         && d.belongingsReturned == null
         && isMoney(d.amountPaid);
     }
 
-    function isValidPayment() {
+    function isValidPayment(orgId) {
       let d = request.resource.data;
       return d.keys().hasOnly([
           'sessionId', 'branchId', 'plateKey', 'customerId', 'amount', 'method', 'reference',
-          'stage', 'receivedBy', 'receivedByName', 'at'])
-        && d.sessionId is string
+          'stage', 'shiftId', 'receivedBy', 'receivedByName', 'at'])
+        && (d.sessionId is string || (d.stage == 'debt' && d.sessionId == null))
         && d.branchId is string
         && d.plateKey is string
         && d.customerId is string
         && d.amount is int && d.amount > 0 && d.amount <= 10000000
+        && isMyOpenShift(orgId, d.shiftId)
         && d.method in ['cash', 'mtn', 'airtel']
         && (d.method == 'cash' || (d.reference is string && d.reference.size() >= 4))
         && isOptionalText(d.reference, 40)
-        && d.stage in ['checkin', 'checkout']
+        && d.stage in ['checkin', 'checkout', 'debt']
         && d.receivedBy == request.auth.uid
         && d.receivedByName is string
         && d.at == request.time;
@@ -336,10 +436,37 @@ service cloud.firestore {
           && isValidCustomer()
           && request.resource.data.balance == 0
           && isFreshCreate();
-        allow update: if isActiveMember(orgId)
-          && isValidCustomer()
-          && request.resource.data.balance == resource.data.balance
-          && isFreshUpdate();
+        allow update: if (
+            // Normal edits: details only, balance untouched.
+            isActiveMember(orgId)
+            && isValidCustomer()
+            && request.resource.data.balance == resource.data.balance
+            && isFreshUpdate()
+          ) || (
+            // Paying off debt: balance goes down by exactly the amount of a
+            // NEW debt payment for this rider written in the same batch.
+            isActiveMember(orgId)
+            && onlyChanges(['balance', 'lastDebtPaymentId', 'updatedAt', 'updatedBy'])
+            && request.resource.data.balance is int
+            && request.resource.data.balance < resource.data.balance
+            && request.resource.data.balance >= 0
+            && request.resource.data.updatedBy == request.auth.uid
+            && request.resource.data.updatedAt == request.time
+            && !exists(docPath(orgId, 'payments', request.resource.data.lastDebtPaymentId))
+            && existsAfter(docPath(orgId, 'payments', request.resource.data.lastDebtPaymentId))
+            && getAfter(docPath(orgId, 'payments', request.resource.data.lastDebtPaymentId)).data.customerId == customerId
+            && getAfter(docPath(orgId, 'payments', request.resource.data.lastDebtPaymentId)).data.stage == 'debt'
+            && getAfter(docPath(orgId, 'payments', request.resource.data.lastDebtPaymentId)).data.amount
+                == resource.data.balance - request.resource.data.balance
+          ) || (
+            // Credit approved by an admin: debt goes up.
+            hasRole(orgId, ['admin'])
+            && onlyChanges(['balance', 'updatedAt', 'updatedBy'])
+            && request.resource.data.balance is int
+            && request.resource.data.balance > resource.data.balance
+            && request.resource.data.updatedBy == request.auth.uid
+            && request.resource.data.updatedAt == request.time
+          );
         allow delete: if false;
 
         // National ID number. Staff may record it once (at registration) but
@@ -393,22 +520,80 @@ service cloud.firestore {
         allow create: if isActiveMember(orgId)
           && isValidNewSession();
 
-        // Release: parked -> released, only the checkout fields change.
-        // A bike on the watchlist can only be released by an admin or manager.
-        allow update: if isActiveMember(orgId)
-          && resource.data.status == 'parked'
-          && request.resource.data.status == 'released'
-          && onlyChanges(['status', 'checkOutAt', 'checkOutBy', 'checkOutByName', 'fee',
-                          'amountPaid', 'belongingsReturned'])
-          && request.resource.data.checkOutBy == request.auth.uid
-          && request.resource.data.checkOutAt == request.time
-          && request.resource.data.checkOutByName is string
-          && isMoney(request.resource.data.fee)
-          && request.resource.data.amountPaid is int
-          && request.resource.data.amountPaid >= resource.data.amountPaid
-          && request.resource.data.belongingsReturned is bool
-          && (!isFlagged(orgId, resource.data.plateKey) || hasRole(orgId, ['admin', 'manager']));
+        allow update: if isActiveMember(orgId) && (
+          isStaffRelease(orgId)
+          || isApprovalRequest(orgId, sessionId)
+          || isApprovalRejected(orgId)
+          || isCreditApproved(orgId)
+          || isVoidApproved(orgId)
+        );
 
+        allow delete: if false;
+      }
+
+      // Shifts: each staff member opens and closes their own. Staff see their
+      // own shifts; admins and managers see all (cash-up reports).
+      match /shifts/{shiftId} {
+        allow read: if hasRole(orgId, ['admin', 'manager'])
+          || (isActiveMember(orgId) && resource.data.staffId == request.auth.uid);
+        allow create: if isActiveMember(orgId)
+          && request.resource.data.keys().hasOnly([
+              'staffId', 'staffName', 'branchId', 'status', 'openedAt', 'openingFloat',
+              'closedAt', 'expectedCash', 'expectedMobile', 'countedCash', 'cashVariance',
+              'closeNote'])
+          && request.resource.data.staffId == request.auth.uid
+          && request.resource.data.staffName is string
+          && request.resource.data.branchId is string
+          && request.resource.data.status == 'open'
+          && request.resource.data.openedAt == request.time
+          && isMoney(request.resource.data.openingFloat)
+          && request.resource.data.closedAt == null
+          && request.resource.data.countedCash == null
+          && request.resource.data.cashVariance == null;
+        allow update: if isActiveMember(orgId)
+          && (resource.data.staffId == request.auth.uid || hasRole(orgId, ['admin', 'manager']))
+          && resource.data.status == 'open'
+          && request.resource.data.status == 'closed'
+          && onlyChanges(['status', 'closedAt', 'expectedCash', 'expectedMobile', 'countedCash',
+                          'cashVariance', 'closeNote'])
+          && request.resource.data.closedAt == request.time
+          && request.resource.data.expectedCash is int
+          && request.resource.data.expectedMobile is int
+          && isMoney(request.resource.data.countedCash)
+          && request.resource.data.cashVariance
+              == request.resource.data.countedCash - request.resource.data.expectedCash
+          && isOptionalText(request.resource.data.closeNote, 300);
+        allow delete: if false;
+      }
+
+      // Requests for the admin: release on credit, or void a mistaken entry.
+      match /approvals/{approvalId} {
+        allow read: if hasRole(orgId, ['admin', 'manager'])
+          || (isActiveMember(orgId) && resource.data.requestedBy == request.auth.uid);
+        allow create: if isActiveMember(orgId)
+          && request.resource.data.keys().hasOnly([
+              'kind', 'status', 'sessionId', 'ticketNo', 'plateKey', 'plate', 'customerId',
+              'customerName', 'amount', 'reason', 'requestedBy', 'requestedByName',
+              'requestedAt', 'decidedBy', 'decidedByName', 'decidedAt'])
+          && request.resource.data.kind in ['credit', 'void']
+          && request.resource.data.status == 'pending'
+          && isMoney(request.resource.data.amount)
+          && request.resource.data.reason is string
+          && request.resource.data.reason.size() >= 3
+          && request.resource.data.reason.size() <= 200
+          && request.resource.data.requestedBy == request.auth.uid
+          && request.resource.data.requestedAt == request.time
+          && request.resource.data.decidedBy == null
+          && request.resource.data.decidedAt == null
+          && getAfter(docPath(orgId, 'sessions', request.resource.data.sessionId))
+              .data.pendingApprovalId == approvalId;
+        allow update: if hasRole(orgId, ['admin'])
+          && resource.data.status == 'pending'
+          && request.resource.data.status in ['approved', 'rejected']
+          && onlyChanges(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'amount'])
+          && request.resource.data.decidedBy == request.auth.uid
+          && request.resource.data.decidedAt == request.time
+          && isMoney(request.resource.data.amount);
         allow delete: if false;
       }
 
@@ -417,7 +602,7 @@ service cloud.firestore {
       match /payments/{paymentId} {
         allow read: if hasRole(orgId, ['admin', 'manager'])
           || (isActiveMember(orgId) && resource.data.receivedBy == request.auth.uid);
-        allow create: if isActiveMember(orgId) && isValidPayment();
+        allow create: if isActiveMember(orgId) && isValidPayment(orgId);
         allow update, delete: if false;
       }
 

@@ -185,7 +185,11 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   airtel: "Airtel Money",
 };
 
-export type SessionStatus = "parked" | "released";
+/**
+ * parked → released (paid in full) · parked → pending_approval (credit or void
+ * requested) → released (credit approved) | void (void approved) | parked (rejected).
+ */
+export type SessionStatus = "parked" | "pending_approval" | "released" | "void";
 
 /** Price plan copied onto a session at check-in, so later price changes don't affect it. */
 export type RateSnapshot = {
@@ -225,13 +229,18 @@ export interface ParkingSession {
   /** Final fee, set at release. */
   fee: number | null;
   amountPaid: number;
+  /** Unpaid amount released on credit (added to the rider's debt). */
+  creditAmount: number | null;
+  /** The approval request while status is "pending_approval". */
+  pendingApprovalId: string | null;
   belongingsReturned: boolean | null;
 }
 
 /** `organizations/{orgId}/payments/{paymentId}` — append-only money record. */
 export interface Payment {
   id: string;
-  sessionId: string;
+  /** null for debt payments. */
+  sessionId: string | null;
   branchId: string;
   plateKey: string;
   customerId: string;
@@ -239,8 +248,57 @@ export interface Payment {
   method: PaymentMethod;
   /** Mobile-money transaction ID. */
   reference: string | null;
-  stage: "checkin" | "checkout";
+  /** checkin/checkout: parking fee; debt: paying off what the rider owes. */
+  stage: "checkin" | "checkout" | "debt";
+  /** The receiver's open shift — every shilling belongs to a shift. */
+  shiftId: string;
   receivedBy: string;
   receivedByName: string;
   at: Date | null;
+}
+
+/** `organizations/{orgId}/shifts/{shiftId}` — one staff member's working period. */
+export interface Shift {
+  id: string;
+  staffId: string;
+  staffName: string;
+  branchId: string;
+  status: "open" | "closed";
+  openedAt: Date | null;
+  /** Cash in the till at the start. */
+  openingFloat: number;
+  closedAt: Date | null;
+  /** openingFloat + cash taken. */
+  expectedCash: number | null;
+  /** MTN + Airtel taken. */
+  expectedMobile: number | null;
+  countedCash: number | null;
+  /** countedCash − expectedCash (negative = short). */
+  cashVariance: number | null;
+  closeNote: string | null;
+}
+
+export type ApprovalKind = "credit" | "void";
+export type ApprovalStatus = "pending" | "approved" | "rejected";
+
+/** `organizations/{orgId}/approvals/{id}` — a request staff send to the admin. */
+export interface Approval {
+  id: string;
+  kind: ApprovalKind;
+  status: ApprovalStatus;
+  sessionId: string;
+  ticketNo: string;
+  plateKey: string;
+  plate: string;
+  customerId: string;
+  customerName: string;
+  /** Credit: the unpaid amount at the time of the request. */
+  amount: number;
+  reason: string;
+  requestedBy: string;
+  requestedByName: string;
+  requestedAt: Date | null;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  decidedAt: Date | null;
 }

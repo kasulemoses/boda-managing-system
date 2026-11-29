@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useOrg } from "@/components/auth/org-provider";
 import { Card } from "@/components/ui/misc";
 import { useTodayStats } from "@/lib/data/use-dashboard";
+import { useMyShift, usePendingApprovals } from "@/lib/data/use-money";
 import { useRates } from "@/lib/data/use-rates";
 import { useParkedSessions } from "@/lib/data/use-sessions";
 import { formatMoney } from "@/lib/format";
@@ -23,6 +24,8 @@ export default function DashboardPage() {
   const pricesSet = !!rates?.motorcycle;
 
   const parked = useParkedSessions(org.id);
+  const shift = useMyShift(org.id, member.uid);
+  const pendingApprovals = usePendingApprovals(org.id, can("approvals.decide"));
   const today = useTodayStats(org.id, org.settings.timezone, member.uid, can("reports.view"));
   const show = (n: number | null) => (n === null ? "…" : String(n));
 
@@ -55,7 +58,7 @@ export default function DashboardPage() {
       done: (parked?.length ?? 0) > 0 || (today.broughtIn ?? 0) > 0,
       href: `/o/${org.id}/check-in`,
     },
-    { label: "Close your first shift with cash-up", done: false },
+    { label: "Close your first shift with cash-up", done: false, href: `/o/${org.id}/shift` },
   ];
 
   const firstName = member.displayName.split(" ")[0] || "there";
@@ -65,6 +68,40 @@ export default function DashboardPage() {
       <title>{`Home · ${org.name}`}</title>
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Hello, {firstName}</h1>
       <p className="mt-1 text-muted">Here&apos;s {org.name} today.</p>
+
+      {(pendingApprovals?.length ?? 0) > 0 && (
+        <Link
+          href={`/o/${org.id}/approvals`}
+          className="mt-6 flex items-center justify-between gap-3 rounded-2xl border border-accent/50 bg-warning-soft p-4 font-semibold"
+        >
+          <span>
+            {pendingApprovals!.length} request{pendingApprovals!.length === 1 ? "" : "s"} waiting
+            for your approval
+          </span>
+          <span className="text-brand">Review →</span>
+        </Link>
+      )}
+
+      <Link
+        href={`/o/${org.id}/shift`}
+        className="mt-6 flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4 shadow-sm hover:border-brand"
+      >
+        <span className="min-w-0">
+          <span className="block font-semibold">
+            {shift === undefined
+              ? "Shift…"
+              : shift
+                ? "Your shift is open"
+                : "You haven't started a shift"}
+          </span>
+          <span className="block truncate text-sm text-muted">
+            {shift
+              ? `Since ${shift.openedAt?.toLocaleTimeString("en-UG", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) ?? "—"} · close it at the end with a cash-up`
+              : "Start a shift before taking money"}
+          </span>
+        </span>
+        <span className="shrink-0 font-semibold text-brand">{shift ? "Open →" : "Start →"}</span>
+      </Link>
 
       <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {stats.map(({ label, value, icon: Icon, href }) => {

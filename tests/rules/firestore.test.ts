@@ -79,6 +79,18 @@ beforeEach(async () => {
       active: true,
     });
     await setDoc(doc(db, `organizations/${ORG}/auditLogs/l1`), { action: "x", actorId: "admin" });
+    for (const uid of ["admin", "manager", "staff"]) {
+      await setDoc(doc(db, `organizations/${ORG}/shifts/shift-${uid}`), {
+        staffId: uid,
+        status: "open",
+        openingFloat: 0,
+      });
+    }
+    await setDoc(doc(db, `organizations/${ORG}/shifts/shift-closed`), {
+      staffId: "staff",
+      status: "closed",
+      openingFloat: 0,
+    });
   });
 });
 
@@ -599,6 +611,8 @@ describe("check-in, release and payments", () => {
     checkOutByName: null,
     fee: null,
     amountPaid: 0,
+    creditAmount: null,
+    pendingApprovalId: null,
     belongingsReturned: null,
     ...overrides,
   });
@@ -611,6 +625,7 @@ describe("check-in, release and payments", () => {
     method: "cash",
     reference: null,
     stage: "checkout",
+    shiftId: `shift-${uid}`,
     receivedBy: uid,
     receivedByName: uid,
     at: serverTimestamp(),
@@ -791,6 +806,299 @@ describe("check-in, release and payments", () => {
       ),
     );
     await assertSucceeds(getDocs(collection(as("admin"), `organizations/${ORG}/payments`)));
+  });
+
+  it("payments must go into the receiver's own open shift", async () => {
+    const pay = (id: string, shiftId: string) =>
+      setDoc(
+        doc(as("staff"), `organizations/${ORG}/payments/${id}`),
+        paymentData("staff", { shiftId }),
+      );
+    await assertSucceeds(pay("ok", "shift-staff"));
+    await assertFails(pay("other", "shift-manager"));
+    await assertFails(pay("closed", "shift-closed"));
+    await assertFails(pay("missing", "shift-nope"));
+  });
+
+  it("shifts: open your own, close with a correct variance", async () => {
+    const shift = (uid: string, overrides: Record<string, unknown> = {}) => ({
+      staffId: uid,
+      staffName: uid,
+      branchId: "b1",
+      status: "open",
+      openedAt: serverTimestamp(),
+      openingFloat: 5000,
+      closedAt: null,
+      expectedCash: null,
+      expectedMobile: null,
+      countedCash: null,
+      cashVariance: null,
+      closeNote: null,
+      ...overrides,
+    });
+    const ref = (uid: string, id: string) => doc(as(uid), `organizations/${ORG}/shifts/${id}`);
+    await assertSucceeds(setDoc(ref("staff", "new1"), shift("staff")));
+    await assertFails(setDoc(ref("staff", "new2"), shift("manager")));
+    await assertFails(setDoc(ref("staff", "new3"), shift("staff", { status: "closed" })));
+
+    const close = (uid: string, overrides: Record<string, unknown> = {}) =>
+      updateDoc(ref(uid, "new1"), {
+        status: "closed",
+        closedAt: serverTimestamp(),
+        expectedCash: 7000,
+        expectedMobile: 1000,
+        countedCash: 6500,
+        cashVariance: -500,
+        closeNote: null,
+        ...overrides,
+      });
+    await assertFails(close("staff", { cashVariance: 0 })); // must equal counted − expected
+    await assertFails(close("gone"));
+    await assertSucceeds(close("staff"));
+    await assertFails(close("staff")); // already closed
+  });
+
+  it("staff see their own shifts; admins and managers see all", async () => {
+    await assertSucceeds(getDoc(doc(as("staff"), `organizations/${ORG}/shifts/shift-staff`)));
+    await assertFails(getDoc(doc(as("staff"), `organizations/${ORG}/shifts/shift-manager`)));
+    await assertSucceeds(getDoc(doc(as("manager"), `organizations/${ORG}/shifts/shift-staff`)));
+  });
+
+  describe("approvals: credit and void", () => {
+    const approval = (uid: string, overrides: Record<string, unknown> = {}) => ({
+      kind: "credit",
+      status: "pending",
+      sessionId: "s1",
+      ticketNo: "K-0001",
+      plateKey: "UEK123A",
+      plate: "UEK 123A",
+      customerId: "c1",
+      customerName: "Moses",
+      amount: 1000,
+      reason: "Rider has no money today",
+      requestedBy: uid,
+      requestedByName: uid,
+      requestedAt: serverTimestamp(),
+      decidedBy: null,
+      decidedByName: null,
+      decidedAt: null,
+      ...overrides,
+    });
+
+    function requestBatch(uid: string, kind = "credit") {
+      const db = as(uid);
+      const batch = writeBatch(db as never);
+      batch.set(doc(db, `organizations/${ORG}/approvals/a1`), approval(uid, { kind }));
+      batch.update(doc(db, `organizations/${ORG}/sessions/s1`), {
+        status: "pending_approval",
+        pendingApprovalId: "a1",
+      });
+      return batch;
+    }
+
+    async function seedPending(kind = "credit", amountPaid = 0) {
+      await seed({ parked: true });
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, `organizations/${ORG}/sessions/s1`), {
+          ...sessionData("staff", { amountPaid }),
+          checkInAt: new Date("2026-01-01"),
+          status: "pending_approval",
+          pendingApprovalId: "a1",
+        });
+        await setDoc(doc(db, `organizations/${ORG}/approvals/a1`), {
+          ...approval("staff", { kind }),
+          requestedAt: new Date("2026-01-01"),
+        });
+        await setDoc(doc(db, `organizations/${ORG}/customers/c1`), {
+          name: "Moses",
+          phone: "256772123456",
+          balance: 0,
+        });
+      });
+    }
+
+    function decideBatch(uid: string, decision: "approved" | "rejected", kind = "credit") {
+      const db = as(uid);
+      const batch = writeBatch(db as never);
+      batch.update(doc(db, `organizations/${ORG}/approvals/a1`), {
+        status: decision,
+        decidedBy: uid,
+        decidedByName: uid,
+        decidedAt: serverTimestamp(),
+      });
+      const session = doc(db, `organizations/${ORG}/sessions/s1`);
+      if (decision === "rejected") {
+        batch.update(session, { status: "parked", pendingApprovalId: null });
+      } else if (kind === "credit") {
+        batch.update(session, {
+          status: "released",
+          pendingApprovalId: null,
+          checkOutAt: serverTimestamp(),
+          checkOutBy: uid,
+          checkOutByName: uid,
+          fee: 1500,
+          creditAmount: 1500,
+          belongingsReturned: true,
+        });
+        batch.update(doc(db, `organizations/${ORG}/customers/c1`), {
+          balance: 1500,
+          updatedAt: serverTimestamp(),
+          updatedBy: uid,
+        });
+      } else {
+        batch.update(session, {
+          status: "void",
+          pendingApprovalId: null,
+          checkOutAt: serverTimestamp(),
+          checkOutBy: uid,
+          checkOutByName: uid,
+          fee: 0,
+        });
+      }
+      return batch;
+    }
+
+    it("staff can request credit for a parked bike", async () => {
+      await seed({ parked: true });
+      await assertSucceeds(requestBatch("staff").commit());
+    });
+
+    it("a void can't be requested once money was paid", async () => {
+      await seed({ parked: true });
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await updateDoc(doc(ctx.firestore(), `organizations/${ORG}/sessions/s1`), {
+          amountPaid: 1000,
+        });
+      });
+      await assertFails(requestBatch("staff", "void").commit());
+      await assertSucceeds(requestBatch("staff", "credit").commit());
+    });
+
+    it("staff can't release a bike that is waiting for approval", async () => {
+      await seedPending();
+      await assertFails(
+        updateDoc(doc(as("staff"), `organizations/${ORG}/sessions/s1`), release("staff")),
+      );
+    });
+
+    it("only the admin approves credit, and the debt matches the unpaid fee", async () => {
+      await seedPending();
+      await assertFails(decideBatch("manager", "approved").commit());
+      await assertFails(decideBatch("staff", "approved").commit());
+      await assertSucceeds(decideBatch("admin", "approved").commit());
+    });
+
+    it("credit amount must equal fee minus what was paid", async () => {
+      await seedPending("credit", 500);
+      const db = as("admin");
+      const batch = writeBatch(db as never);
+      batch.update(doc(db, `organizations/${ORG}/approvals/a1`), {
+        status: "approved",
+        decidedBy: "admin",
+        decidedByName: "admin",
+        decidedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, `organizations/${ORG}/sessions/s1`), {
+        status: "released",
+        pendingApprovalId: null,
+        checkOutAt: serverTimestamp(),
+        checkOutBy: "admin",
+        checkOutByName: "admin",
+        fee: 1500,
+        creditAmount: 1500, // should be 1000
+        belongingsReturned: true,
+      });
+      await assertFails(batch.commit());
+    });
+
+    it("admin can reject (bike goes back inside) or approve a void", async () => {
+      await seedPending();
+      await assertSucceeds(decideBatch("admin", "rejected").commit());
+      await seedPending("void");
+      await assertSucceeds(decideBatch("admin", "approved", "void").commit());
+    });
+
+    it("staff see only their own requests; can't decide them", async () => {
+      await seedPending();
+      await assertSucceeds(getDoc(doc(as("staff"), `organizations/${ORG}/approvals/a1`)));
+      await assertFails(getDoc(doc(as("stranger"), `organizations/${ORG}/approvals/a1`)));
+      await assertFails(
+        updateDoc(doc(as("staff"), `organizations/${ORG}/approvals/a1`), {
+          status: "approved",
+          decidedBy: "staff",
+          decidedByName: "staff",
+          decidedAt: serverTimestamp(),
+        }),
+      );
+    });
+  });
+
+  describe("rider debt", () => {
+    async function seedDebt(balance = 3000) {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), `organizations/${ORG}/customers/c1`), {
+          name: "Moses",
+          phone: "256772123456",
+          balance,
+          createdBy: "staff",
+          createdAt: new Date("2026-01-01"),
+        });
+      });
+    }
+
+    function payDebt(uid: string, paymentId: string, amount: number, newBalance: number) {
+      const db = as(uid);
+      const batch = writeBatch(db as never);
+      batch.set(
+        doc(db, `organizations/${ORG}/payments/${paymentId}`),
+        paymentData(uid, { sessionId: null, stage: "debt", amount, plateKey: "" }),
+      );
+      batch.update(doc(db, `organizations/${ORG}/customers/c1`), {
+        balance: newBalance,
+        lastDebtPaymentId: paymentId,
+        updatedAt: serverTimestamp(),
+        updatedBy: uid,
+      });
+      return batch;
+    }
+
+    it("staff reduce a debt by exactly the payment they record", async () => {
+      await seedDebt();
+      await assertSucceeds(payDebt("staff", "d1", 1000, 2000).commit());
+    });
+
+    it("can't reduce more than was paid, or below zero", async () => {
+      await seedDebt();
+      await assertFails(payDebt("staff", "d2", 1000, 0).commit());
+      await assertFails(payDebt("staff", "d3", 4000, -1000).commit());
+    });
+
+    it("can't reuse an old payment to reduce the debt again", async () => {
+      await seedDebt();
+      await assertSucceeds(payDebt("staff", "d4", 1000, 2000).commit());
+      await assertFails(
+        updateDoc(doc(as("staff"), `organizations/${ORG}/customers/c1`), {
+          balance: 1000,
+          lastDebtPaymentId: "d4",
+          updatedAt: serverTimestamp(),
+          updatedBy: "staff",
+        }),
+      );
+    });
+
+    it("only an admin can increase a debt", async () => {
+      await seedDebt();
+      const raise = (uid: string) =>
+        updateDoc(doc(as(uid), `organizations/${ORG}/customers/c1`), {
+          balance: 5000,
+          updatedAt: serverTimestamp(),
+          updatedBy: uid,
+        });
+      await assertFails(raise("staff"));
+      await assertFails(raise("manager"));
+      await assertSucceeds(raise("admin"));
+    });
   });
 });
 

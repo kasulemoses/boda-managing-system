@@ -1,7 +1,7 @@
 "use client";
 
 import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
-import { ChevronRight, Tag } from "lucide-react";
+import { ChevronRight, Clock, Tag, UserCog } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useOrg } from "@/components/auth/org-provider";
@@ -44,9 +44,39 @@ export default function SettingsPage() {
       <title>{`Settings · ${org.name}`}</title>
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Settings</h1>
 
+      <div className="mt-6 grid gap-3 sm:grid-cols-2">
+        {[
+          {
+            href: `/o/${org.id}/staff`,
+            icon: UserCog,
+            title: "Staff",
+            text: "Add staff, roles, disable",
+          },
+          {
+            href: `/o/${org.id}/shifts`,
+            icon: Clock,
+            title: "Staff shifts",
+            text: "Cash-ups and shortages",
+          },
+        ].map(({ href, icon: Icon, title, text }) => (
+          <Link
+            key={href}
+            href={href}
+            className="flex min-h-16 items-center gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm hover:border-brand"
+          >
+            <Icon className="size-6 shrink-0 text-brand" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">{title}</span>
+              <span className="block truncate text-sm text-muted">{text}</span>
+            </span>
+            <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" />
+          </Link>
+        ))}
+      </div>
+
       <Link
         href={`/o/${org.id}/settings/rates`}
-        className="mt-6 flex min-h-16 items-center gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm hover:border-brand"
+        className="mt-3 flex min-h-16 items-center gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm hover:border-brand"
       >
         <Tag className="size-6 shrink-0 text-brand" aria-hidden="true" />
         <span className="min-w-0 flex-1">
