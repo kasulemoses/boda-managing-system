@@ -547,6 +547,14 @@ describe("riders (customers)", () => {
     await assertFails(setDoc(ref("staff"), rider("staff", change)));
   });
 
+  it("a rider's photo must be stored in that rider's own folder", async () => {
+    const photo = (path: string) => setDoc(ref("staff"), rider("staff", { photoPath: path }));
+    await assertSucceeds(photo(`orgs/${ORG}/customers/c1/1700-ab12.webp`));
+    await assertFails(photo(`orgs/${ORG}/customers/c2/1700-ab12.webp`));
+    await assertFails(photo(`orgs/other/customers/c1/1700-ab12.webp`));
+    await assertFails(photo(`orgs/${ORG}/customers/c1/../x.webp`));
+  });
+
   it("staff can edit details but never the balance", async () => {
     await seedRider();
     await assertSucceeds(
@@ -792,6 +800,29 @@ describe("check-in, release and payments", () => {
       paymentData("staff", { stage: "checkin" }),
     );
     await assertSucceeds(batch.commit());
+  });
+
+  it("condition photos must be in the session's own folder (max 3)", async () => {
+    const create = (id: string, photos: string[]) =>
+      setDoc(
+        doc(as("staff"), `organizations/${ORG}/sessions/${id}`),
+        sessionData("staff", { photos }),
+      );
+    const inFolder = (id: string, n: number) => `orgs/${ORG}/sessions/${id}/1700-ab1${n}.webp`;
+    await assertSucceeds(create("s7", [inFolder("s7", 1), inFolder("s7", 2)]));
+    await assertFails(create("s8", [inFolder("s8", 1), inFolder("s9", 1)]));
+    await assertFails(
+      create(
+        "s10",
+        [1, 2, 3, 4].map((n) => inFolder("s10", n)),
+      ),
+    );
+    await assertSucceeds(
+      create(
+        "s11",
+        [1, 2, 3].map((n) => inFolder("s11", n)),
+      ),
+    );
   });
 
   it("ticket counters only go up by one", async () => {

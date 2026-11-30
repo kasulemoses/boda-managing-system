@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { useOrg } from "@/components/auth/org-provider";
 import { PaymentFields } from "@/components/sessions/payment-fields";
+import { PhotoPicker, usePhotoPicker } from "@/components/photos/photo-picker";
 import { ShiftGate } from "@/components/shifts/shift-gate";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -22,6 +23,7 @@ import { useRates } from "@/lib/data/use-rates";
 import { getClientFirebase } from "@/lib/firebase/client";
 import { formatMoney } from "@/lib/format";
 import { formatPlate, plateKey } from "@/lib/plates";
+import { MAX_CONDITION_PHOTOS } from "@/lib/photos";
 import { calculateFee } from "@/lib/pricing/fee";
 import {
   BELONGINGS,
@@ -40,7 +42,13 @@ type Lookup = {
   riders: Customer[];
 };
 
-type Done = { ticketNo: string; plate: string; offline: boolean; sessionId: string };
+type Done = {
+  ticketNo: string;
+  plate: string;
+  offline: boolean;
+  sessionId: string;
+  photosSkipped?: boolean;
+};
 
 export default function CheckInPage() {
   const { org } = useOrg();
@@ -199,6 +207,7 @@ function CheckInDetails({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const conditionPhotos = usePhotoPicker("condition", MAX_CONDITION_PHOTOS);
 
   const rate = rates?.[category];
   const branch = branches?.find((b) => b.id === branchId) ?? branches?.[0] ?? null;
@@ -292,6 +301,7 @@ function CheckInDetails({
               riderIds: [result.customerId],
               watchlist: { flagged: false, reason: null, by: null, at: null },
               parkedSessionId: null,
+              photoPath: null,
               createdAt: null,
               createdBy: member.uid,
               updatedAt: null,
@@ -310,6 +320,7 @@ function CheckInDetails({
         timeZone: org.settings.timezone,
         belongings,
         belongingsNote: note.trim() || null,
+        photos: conditionPhotos.photos.map((p) => p.blob),
         prepay:
           prepay && prepayAmount > 0
             ? {
@@ -524,6 +535,12 @@ function CheckInDetails({
             />
           </div>
         </fieldset>
+
+        <PhotoPicker
+          picker={conditionPhotos}
+          label="Condition photos"
+          hint="Scratches, broken mirror, missing parts — protects you if the rider complains later."
+        />
       </Card>
 
       <Card>
@@ -573,7 +590,12 @@ function CheckInDetails({
 
       {formError && <Alert>{formError}</Alert>}
 
-      <Button type="submit" size="lg" fullWidth disabled={pending || !rate?.active}>
+      <Button
+        type="submit"
+        size="lg"
+        fullWidth
+        disabled={pending || !rate?.active || conditionPhotos.busy}
+      >
         <Ticket className="size-5" aria-hidden="true" />
         {pending
           ? "Saving…"
@@ -611,6 +633,13 @@ function TicketIssued({
           {new Date().toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" })}
         </p>
       </Card>
+      {done.photosSkipped && (
+        <div className="mt-4 w-full">
+          <Alert tone="warning">
+            No internet: the condition photos were not saved. The bike is checked in.
+          </Alert>
+        </div>
+      )}
       {done.offline && (
         <div className="mt-4 w-full">
           <Alert tone="warning">

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { use, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useOrg } from "@/components/auth/org-provider";
 import { PaymentFields } from "@/components/sessions/payment-fields";
+import { PhotoCheck } from "@/components/sessions/photo-check";
 import { ShiftGate } from "@/components/shifts/shift-gate";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -132,6 +133,8 @@ export default function SessionPage({ params }: PageProps<"/o/[orgId]/sessions/[
           )}
         </dl>
       </Card>
+
+      <PhotoCheck session={session} bike={bike} />
 
       {session.status === "parked" && (
         <ShiftGate>

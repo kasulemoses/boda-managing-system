@@ -132,6 +132,8 @@ export interface Customer {
   notes: string | null;
   /** What the rider owes (positive) — changed only by payments, never edited directly. */
   balance: number;
+  /** Storage path of the rider's photo (shown at release to confirm identity). */
+  photoPath: string | null;
   createdAt: Date | null;
   createdBy: string;
   updatedAt: Date | null;
@@ -163,6 +165,8 @@ export interface Motorcycle {
   watchlist: Watchlist;
   /** The open parking session while the bike is inside; null otherwise. */
   parkedSessionId: string | null;
+  /** Storage path of the bike's photo. */
+  photoPath: string | null;
   createdAt: Date | null;
   createdBy: string;
   updatedAt: Date | null;
@@ -218,6 +222,8 @@ export interface ParkingSession {
   timeZone: string;
   belongings: string[];
   belongingsNote: string | null;
+  /** Storage paths of condition photos taken at check-in (max 3). */
+  photos: string[];
   flaggedAtCheckIn: boolean;
   status: SessionStatus;
   checkInAt: Date | null;

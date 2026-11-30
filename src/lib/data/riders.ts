@@ -10,7 +10,9 @@ import {
   type WriteBatch,
 } from "firebase/firestore";
 import { getClientFirebase } from "@/lib/firebase/client";
-import { commitWrite } from "./commit";
+import { commitWrite, isOnline } from "./commit";
+import { uploadPhoto } from "./photos";
+import { bikePhotoPath, extensionFor, riderPhotoPath } from "@/lib/photos";
 import { formatPlate, plateKey } from "@/lib/plates";
 import { searchTokensFor } from "@/lib/search";
 import type { BikeInput, RiderInput } from "@/lib/validation/riders";
@@ -66,6 +68,7 @@ async function addBike(
   actor: Actor,
   customerId: string,
   bike: BikeInput,
+  photo: Blob | null = null,
 ): Promise<{ plateKey: string; linkedExisting: boolean }> {
   const key = plateKey(bike.plate);
   if (!key) throw new Error("Enter a valid number plate.");
@@ -86,8 +89,12 @@ async function addBike(
 
   const { plate: _plate, ...details } = bike;
   void _plate;
+  const photoPath = photo
+    ? await uploadPhoto(bikePhotoPath(orgId, key, extensionFor(photo.type)), photo)
+    : null;
   batch.set(ref, {
     ...details,
+    photoPath,
     plateKey: key,
     plate: formatPlate(key),
     riderIds: [customerId],
@@ -107,13 +114,23 @@ export async function registerRider(
   actor: Actor,
   rider: RiderInput,
   bike: BikeInput | null,
+  photos: { rider?: Blob | null; bike?: Blob | null } = {},
 ) {
   const batch = writeBatch(db());
   const ref = doc(collection(db(), "organizations", orgId, "customers"));
   const now = serverTimestamp();
+  // Photos need internet; without it the rider is still saved (photo can be added later).
+  const photosSkipped = !isOnline() && !!(photos.rider || photos.bike);
+  const photoPath = photos.rider
+    ? await uploadPhoto(
+        riderPhotoPath(orgId, ref.id, extensionFor(photos.rider.type)),
+        photos.rider,
+      )
+    : null;
 
   batch.set(ref, {
     ...riderFields(rider),
+    photoPath,
     balance: 0,
     createdAt: now,
     createdBy: actor.uid,
@@ -123,9 +140,11 @@ export async function registerRider(
   if (rider.nin) writeKyc(batch, orgId, ref.id, actor, rider.nin);
   audit(batch, orgId, actor, "customer.created", ref.path, { name: rider.name });
 
-  const bikeResult = bike ? await addBike(batch, orgId, actor, ref.id, bike) : null;
+  const bikeResult = bike
+    ? await addBike(batch, orgId, actor, ref.id, bike, photos.bike ?? null)
+    : null;
   await commitWrite(batch);
-  return { customerId: ref.id, bike: bikeResult };
+  return { customerId: ref.id, bike: bikeResult, photosSkipped };
 }
 
 /** Edit a rider. `canEditNin` is true for admins/managers only. */
@@ -192,5 +211,30 @@ export async function setWatchlist(
     plate: key,
     reason,
   });
+  await commitWrite(batch);
+}
+
+/** Upload a new rider photo and point the rider at it. Needs internet. */
+export async function setRiderPhoto(orgId: string, actor: Actor, customerId: string, photo: Blob) {
+  const path = await uploadPhoto(
+    riderPhotoPath(orgId, customerId, extensionFor(photo.type)),
+    photo,
+  );
+  if (!path) throw new Error("Photos need internet. Try again when you're online.");
+  const batch = writeBatch(db());
+  const ref = doc(db(), "organizations", orgId, "customers", customerId);
+  batch.update(ref, { photoPath: path, updatedAt: serverTimestamp(), updatedBy: actor.uid });
+  audit(batch, orgId, actor, "customer.photoChanged", ref.path, {});
+  await commitWrite(batch);
+}
+
+/** Upload a new bike photo and point the bike at it. Needs internet. */
+export async function setBikePhoto(orgId: string, actor: Actor, key: string, photo: Blob) {
+  const path = await uploadPhoto(bikePhotoPath(orgId, key, extensionFor(photo.type)), photo);
+  if (!path) throw new Error("Photos need internet. Try again when you're online.");
+  const batch = writeBatch(db());
+  const ref = doc(db(), "organizations", orgId, "motorcycles", key);
+  batch.update(ref, { photoPath: path, updatedAt: serverTimestamp(), updatedBy: actor.uid });
+  audit(batch, orgId, actor, "motorcycle.photoChanged", ref.path, { plate: key });
   await commitWrite(batch);
 }

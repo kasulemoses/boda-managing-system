@@ -13,6 +13,7 @@ import Link from "next/link";
 import { use, useEffect, useState, type FormEvent } from "react";
 import { useOrg } from "@/components/auth/org-provider";
 import { BIKE_FIELDS, BikeFields, pick } from "@/components/riders/form-fields";
+import { PhotoEditor } from "@/components/photos/photo-editor";
 import { VisitHistory } from "@/components/sessions/visit-history";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -20,7 +21,7 @@ import { Alert, Card } from "@/components/ui/misc";
 import { authErrorMessage } from "@/lib/auth/client-session";
 import { formatPhone } from "@/lib/auth/identity";
 import { customerFromSnap, motorcycleFromSnap } from "@/lib/data/converters";
-import { setWatchlist, updateBike } from "@/lib/data/riders";
+import { setBikePhoto, setWatchlist, updateBike } from "@/lib/data/riders";
 import { getClientFirebase } from "@/lib/firebase/client";
 import { bikeSchema, fieldErrors } from "@/lib/validation/riders";
 import { VEHICLE_LABELS, type Customer, type Motorcycle } from "@/types/models";
@@ -154,6 +155,15 @@ export default function BikePage({ params }: PageProps<"/o/[orgId]/bikes/[plateK
           </dl>
         </Card>
       )}
+
+      <div className="mt-6">
+        <PhotoEditor
+          kind="bike"
+          title="Bike photo"
+          path={bike.photoPath}
+          onSave={(photo) => setBikePhoto(org.id, actor, bike.plateKey, photo)}
+        />
+      </div>
 
       <section className="mt-6" aria-label="Riders">
         <h2 className="font-semibold">Riders who use this bike</h2>

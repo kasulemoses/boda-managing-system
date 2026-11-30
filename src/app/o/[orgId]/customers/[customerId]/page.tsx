@@ -12,6 +12,8 @@ import {
   RIDER_FIELDS,
   RiderFields,
 } from "@/components/riders/form-fields";
+import { StoredPhoto } from "@/components/photos/photo";
+import { PhotoEditor } from "@/components/photos/photo-editor";
 import { CollectDebt } from "@/components/sessions/collect-debt";
 import { VisitHistory } from "@/components/sessions/visit-history";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,7 @@ import { Alert, Card } from "@/components/ui/misc";
 import { authErrorMessage } from "@/lib/auth/client-session";
 import { formatPhone } from "@/lib/auth/identity";
 import { customerFromSnap, motorcycleFromSnap } from "@/lib/data/converters";
-import { addBikeToRider, updateRider } from "@/lib/data/riders";
+import { addBikeToRider, setRiderPhoto, updateRider } from "@/lib/data/riders";
 import { getClientFirebase } from "@/lib/firebase/client";
 import { formatMoney } from "@/lib/format";
 import { bikeSchema, fieldErrors, riderSchema } from "@/lib/validation/riders";
@@ -103,15 +105,24 @@ export default function RiderPage({ params }: PageProps<"/o/[orgId]/customers/[c
       </Link>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-2xl font-bold tracking-tight sm:text-3xl">{rider.name}</h1>
-          <a
-            href={`tel:+${rider.phone}`}
-            className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-brand hover:underline"
-          >
-            <Phone className="size-4" aria-hidden="true" />
-            {formatPhone(rider.phone)}
-          </a>
+        <div className="flex min-w-0 items-center gap-4">
+          <StoredPhoto
+            path={rider.photoPath}
+            alt={`Photo of ${rider.name}`}
+            fallback="rider"
+            className="size-16 shrink-0 rounded-full sm:size-20"
+            zoomable
+          />
+          <div className="min-w-0">
+            <h1 className="truncate text-2xl font-bold tracking-tight sm:text-3xl">{rider.name}</h1>
+            <a
+              href={`tel:+${rider.phone}`}
+              className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-brand hover:underline"
+            >
+              <Phone className="size-4" aria-hidden="true" />
+              {formatPhone(rider.phone)}
+            </a>
+          </div>
         </div>
         {rider.balance > 0 && (
           <span className="rounded-xl bg-warning-soft px-3 py-2 text-sm font-semibold">
@@ -218,6 +229,15 @@ export default function RiderPage({ params }: PageProps<"/o/[orgId]/customers/[c
           )}
         </Card>
       </section>
+
+      <div className="mt-6">
+        <PhotoEditor
+          kind="rider"
+          title="Rider's photo"
+          path={rider.photoPath}
+          onSave={(photo) => setRiderPhoto(org.id, actor, rider.id, photo)}
+        />
+      </div>
 
       <VisitHistory field="customerId" value={rider.id} />
     </div>

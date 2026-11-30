@@ -12,8 +12,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-parkezzy-rules \"vitest run --project rules\"",
-    "emulators": "firebase emulators:start --project demo-parkezzy",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-parkezzy-rules \"vitest run --project rules\"",
+    "emulators": "firebase emulators:start --only auth,firestore,storage --project demo-parkezzy",
     "check:firebase": "node --env-file=.env.local scripts/check-firebase.mjs",
     "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes,storage"
   },

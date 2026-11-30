@@ -15,6 +15,8 @@ import {
 import { getClientFirebase } from "@/lib/firebase/client";
 import type { Motorcycle, ParkingSession, PaymentMethod, Rate, RateSnapshot } from "@/types/models";
 import { commitWrite, isOnline } from "./commit";
+import { uploadPhoto } from "./photos";
+import { conditionPhotoPath, extensionFor, MAX_CONDITION_PHOTOS } from "@/lib/photos";
 
 type Actor = { uid: string; displayName: string };
 /** The two write calls a Transaction and a WriteBatch have in common. */
@@ -80,6 +82,8 @@ export type CheckInInput = {
   belongings: string[];
   belongingsNote: string | null;
   prepay: PaymentInput | null;
+  /** Condition photos (already compressed), uploaded before the session is saved. */
+  photos?: Blob[];
 };
 
 function writeCheckIn(
@@ -90,6 +94,7 @@ function writeCheckIn(
   sessionRef: DocumentReference,
   ticketNo: string,
   offline: boolean,
+  photoPaths: string[],
 ) {
   const now = serverTimestamp();
   const bikeRef = doc(db(), "organizations", orgId, "motorcycles", input.bike.plateKey);
@@ -108,6 +113,7 @@ function writeCheckIn(
     timeZone: input.timeZone,
     belongings: input.belongings,
     belongingsNote: input.belongingsNote,
+    photos: photoPaths,
     flaggedAtCheckIn: input.bike.watchlist.flagged,
     status: "parked",
     checkInAt: now,
@@ -166,8 +172,21 @@ export async function checkInBike(
   orgId: string,
   actor: Actor,
   input: CheckInInput,
-): Promise<{ sessionId: string; ticketNo: string; offline: boolean }> {
+): Promise<{ sessionId: string; ticketNo: string; offline: boolean; photosSkipped: boolean }> {
   const sessionRef = doc(collection(db(), "organizations", orgId, "sessions"));
+
+  // Condition photos go up first (they need internet); the session stores their paths.
+  const photoPaths: string[] = [];
+  if (isOnline()) {
+    for (const photo of (input.photos ?? []).slice(0, MAX_CONDITION_PHOTOS)) {
+      const path = await uploadPhoto(
+        conditionPhotoPath(orgId, sessionRef.id, extensionFor(photo.type)),
+        photo,
+      );
+      if (path) photoPaths.push(path);
+    }
+  }
+  const photosSkipped = (input.photos?.length ?? 0) > photoPaths.length;
 
   if (isOnline()) {
     try {
@@ -181,10 +200,10 @@ export async function checkInBike(
         const seq = Number(counterSnap.get("value") ?? 0) + 1;
         tx.set(counterRef, { value: seq, updatedAt: serverTimestamp() });
         const ticket = formatTicket(input.branch.ticketPrefix, seq);
-        writeCheckIn(writerOf(tx), orgId, actor, input, sessionRef, ticket, false);
+        writeCheckIn(writerOf(tx), orgId, actor, input, sessionRef, ticket, false, photoPaths);
         return ticket;
       });
-      return { sessionId: sessionRef.id, ticketNo, offline: false };
+      return { sessionId: sessionRef.id, ticketNo, offline: false, photosSkipped };
     } catch (error) {
       const offlineError =
         error instanceof FirebaseError &&
@@ -196,9 +215,9 @@ export async function checkInBike(
   if (input.bike.parkedSessionId) throw new AlreadyParkedError(input.bike.parkedSessionId);
   const ticketNo = offlineTicket(input.branch.ticketPrefix);
   const batch = writeBatch(db());
-  writeCheckIn(writerOf(batch), orgId, actor, input, sessionRef, ticketNo, true);
+  writeCheckIn(writerOf(batch), orgId, actor, input, sessionRef, ticketNo, true, photoPaths);
   await commitWrite(batch);
-  return { sessionId: sessionRef.id, ticketNo, offline: true };
+  return { sessionId: sessionRef.id, ticketNo, offline: true, photosSkipped };
 }
 
 /** Release a bike: final fee, payment of what's left, belongings check. */

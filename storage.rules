@@ -1,24 +1,43 @@
 rules_version = '2';
 
 // ParkEzzy Storage Security Rules
-// Photos (riders, bikes, condition at check-in) live under orgs/{orgId}/...
-// and are readable/writable only by active members of that organisation.
+//
+// Photos are stored per parking:
+//   orgs/{orgId}/customers/{customerId}/{file}   rider photo
+//   orgs/{orgId}/motorcycles/{plateKey}/{file}   bike photo
+//   orgs/{orgId}/sessions/{sessionId}/{file}     condition photos at check-in
+//
+// Only active members of that parking can view or upload. Uploads must be
+// small JPEG/WebP images (the app compresses to ~40–100 KB). Files are never
+// replaced or deleted, so a photo can't be swapped after the fact.
+// Everything else is denied.
 
 service firebase.storage {
   match /b/{bucket}/o {
 
     function isActiveMember(orgId) {
+      let member = /databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid);
       return request.auth != null
-        && firestore.exists(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid))
-        && firestore.get(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.status == 'active';
+        && firestore.exists(member)
+        && firestore.get(member).data.status == 'active';
     }
 
-    match /orgs/{orgId}/{allPaths=**} {
-      allow read: if isActiveMember(orgId);
-      // Images only, max 2 MB (the app compresses photos before upload).
-      allow create: if isActiveMember(orgId)
-        && request.resource.size < 2 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+    function isSmallPhoto(fileName) {
+      return request.resource.size > 0
+        && request.resource.size < 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/webp']
+        && fileName.matches('^[A-Za-z0-9._-]{5,60}$');
+    }
+
+    match /orgs/{orgId}/{folder}/{recordId}/{fileName} {
+      allow read: if isActiveMember(orgId)
+        && folder in ['customers', 'motorcycles', 'sessions'];
+      // `resource == null`: only brand-new files — an existing photo can't be overwritten.
+      allow create: if resource == null
+        && isActiveMember(orgId)
+        && folder in ['customers', 'motorcycles', 'sessions']
+        && recordId.matches('^[A-Za-z0-9]{1,40}$')
+        && isSmallPhoto(fileName);
       allow update, delete: if false;
     }
   }

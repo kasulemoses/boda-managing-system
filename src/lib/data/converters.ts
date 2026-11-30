@@ -111,6 +111,7 @@ export function customerFromSnap(snap: DocumentSnapshot): Customer | null {
     stage: data.stage ?? null,
     notes: data.notes ?? null,
     balance: Number(data.balance ?? 0),
+    photoPath: data.photoPath ?? null,
     createdAt: toDate(data.createdAt),
     createdBy: data.createdBy ?? "",
     updatedAt: toDate(data.updatedAt),
@@ -136,6 +137,7 @@ export function motorcycleFromSnap(snap: DocumentSnapshot): Motorcycle | null {
     ownerPhone: data.ownerPhone ?? null,
     riderIds: Array.isArray(data.riderIds) ? data.riderIds : [],
     parkedSessionId: data.parkedSessionId ?? null,
+    photoPath: data.photoPath ?? null,
     watchlist: {
       flagged: data.watchlist?.flagged === true,
       reason: data.watchlist?.reason ?? null,
@@ -174,6 +176,7 @@ export function sessionFromSnap(snap: DocumentSnapshot): ParkingSession | null {
     timeZone: d.timeZone ?? "Africa/Kampala",
     belongings: Array.isArray(d.belongings) ? d.belongings : [],
     belongingsNote: d.belongingsNote ?? null,
+    photos: Array.isArray(d.photos) ? d.photos : [],
     flaggedAtCheckIn: d.flaggedAtCheckIn === true,
     status: (["parked", "pending_approval", "released", "void"].includes(d.status)
       ? d.status

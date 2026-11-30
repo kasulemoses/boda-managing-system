@@ -13,6 +13,7 @@ import {
   RIDER_FIELDS,
   RiderFields,
 } from "@/components/riders/form-fields";
+import { PhotoPicker, usePhotoPicker } from "@/components/photos/photo-picker";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/misc";
 import { authErrorMessage } from "@/lib/auth/client-session";
@@ -30,6 +31,8 @@ export default function NewRiderPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [plateNotice, setPlateNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const riderPhoto = usePhotoPicker("rider");
+  const bikePhoto = usePhotoPicker("bike");
 
   async function checkPlate(plate: string) {
     setPlateNotice(null);
@@ -72,6 +75,7 @@ export default function NewRiderPage() {
         { uid: member.uid, displayName: member.displayName },
         rider.data,
         bike?.success ? bike.data : null,
+        { rider: riderPhoto.photos[0]?.blob, bike: bikePhoto.photos[0]?.blob },
       );
       router.replace(`/o/${org.id}/customers/${result.customerId}`);
     } catch (err) {
@@ -99,6 +103,13 @@ export default function NewRiderPage() {
         <Card>
           <h2 className="mb-4 font-semibold">Rider</h2>
           <RiderFields errors={errors} showNin />
+          <div className="mt-4">
+            <PhotoPicker
+              picker={riderPhoto}
+              label="Rider's photo"
+              hint="A clear face photo. Shown at release so staff can confirm who is collecting."
+            />
+          </div>
         </Card>
 
         <Card>
@@ -115,6 +126,11 @@ export default function NewRiderPage() {
             <div className="mt-4 flex flex-col gap-4">
               {plateNotice && <Alert tone="warning">{plateNotice}</Alert>}
               <BikeFields errors={errors} onPlateBlur={checkPlate} />
+              <PhotoPicker
+                picker={bikePhoto}
+                label="Bike photo"
+                hint="Whole bike with the plate visible."
+              />
             </div>
           )}
         </Card>
@@ -126,8 +142,12 @@ export default function NewRiderPage() {
           >
             Cancel
           </Link>
-          <Button type="submit" size="lg" disabled={pending}>
-            {pending ? "Saving…" : "Save rider"}
+          <Button type="submit" size="lg" disabled={pending || riderPhoto.busy || bikePhoto.busy}>
+            {pending
+              ? riderPhoto.photos.length || bikePhoto.photos.length
+                ? "Uploading photos…"
+                : "Saving…"
+              : "Save rider"}
           </Button>
         </div>
       </form>
