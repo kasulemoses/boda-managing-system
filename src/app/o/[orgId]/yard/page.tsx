@@ -108,6 +108,11 @@ export default function YardPage() {
                             Flagged
                           </span>
                         )}
+                        {s.status === "pending_approval" && (
+                          <span className="rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-semibold">
+                            Waiting for admin
+                          </span>
+                        )}
                       </span>
                       <span className="mt-0.5 block truncate text-sm text-muted">
                         {s.customerName}

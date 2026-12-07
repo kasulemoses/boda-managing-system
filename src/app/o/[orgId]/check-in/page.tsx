@@ -208,6 +208,12 @@ function CheckInDetails({
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const conditionPhotos = usePhotoPicker("condition", MAX_CONDITION_PHOTOS);
+  // A new rider saved by an earlier attempt whose check-in then failed, so a
+  // retry doesn't register the same person twice.
+  const [registered, setRegistered] = useState<{
+    fingerprint: string;
+    customerId: string;
+  } | null>(null);
 
   const rate = rates?.[category];
   const branch = branches?.find((b) => b.id === branchId) ?? branches?.[0] ?? null;
@@ -253,40 +259,50 @@ function CheckInDetails({
     setFormError(null);
     setPending(true);
     const actor = { uid: member.uid, displayName: member.displayName };
+
+    async function registerNewRider(phone: string, fingerprint: string) {
+      const result = await registerRider(
+        org.id,
+        actor,
+        {
+          name: newName.trim(),
+          phone,
+          altPhone: null,
+          nextOfKinName: null,
+          nextOfKinPhone: null,
+          stage: null,
+          notes: null,
+          nin: null,
+        },
+        {
+          plate: lookup.key,
+          category,
+          make: null,
+          model: null,
+          colour: null,
+          chassisNo: null,
+          engineNo: null,
+          ownerName: null,
+          ownerPhone: null,
+        },
+      );
+      setRegistered({ fingerprint, customerId: result.customerId });
+      return result.customerId;
+    }
     try {
       let customer: { id: string; name: string; phone: string };
       let theBike: Motorcycle;
 
       if (riderChoice === "new") {
         const phone = normalizePhone(newPhone)!;
-        const result = await registerRider(
-          org.id,
-          actor,
-          {
-            name: newName.trim(),
-            phone,
-            altPhone: null,
-            nextOfKinName: null,
-            nextOfKinPhone: null,
-            stage: null,
-            notes: null,
-            nin: null,
-          },
-          {
-            plate: lookup.key,
-            category,
-            make: null,
-            model: null,
-            colour: null,
-            chassisNo: null,
-            engineNo: null,
-            ownerName: null,
-            ownerPhone: null,
-          },
-        );
-        customer = { id: result.customerId, name: newName.trim(), phone };
+        const fingerprint = `${newName.trim()}|${phone}|${category}`;
+        const customerId =
+          registered?.fingerprint === fingerprint
+            ? registered.customerId
+            : await registerNewRider(phone, fingerprint);
+        customer = { id: customerId, name: newName.trim(), phone };
         theBike = bike
-          ? { ...bike, riderIds: [...bike.riderIds, result.customerId] }
+          ? { ...bike, riderIds: [...bike.riderIds, customerId] }
           : {
               plateKey: lookup.key,
               plate: formatPlate(lookup.key),
@@ -298,7 +314,7 @@ function CheckInDetails({
               engineNo: null,
               ownerName: null,
               ownerPhone: null,
-              riderIds: [result.customerId],
+              riderIds: [customerId],
               watchlist: { flagged: false, reason: null, by: null, at: null },
               parkedSessionId: null,
               photoPath: null,

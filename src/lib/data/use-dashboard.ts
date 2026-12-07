@@ -1,6 +1,14 @@
 "use client";
 
-import { collection, onSnapshot, orderBy, query, where, type Query } from "firebase/firestore";
+import {
+  collection,
+  onSnapshot,
+  orderBy,
+  query,
+  where,
+  type DocumentData,
+  type Query,
+} from "firebase/firestore";
 import { useEffect, useMemo, useState } from "react";
 import { getClientFirebase } from "@/lib/firebase/client";
 import { localDateOf, zonedInstant } from "@/lib/pricing/time";
@@ -11,18 +19,21 @@ export function startOfLocalDay(now: Date, timeZone: string): Date {
   return zonedInstant(localDateOf(now, timeZone), 0, timeZone);
 }
 
-function useLiveCount(q: Query | null): number | null {
+function useLiveCount(q: Query | null, include?: (data: DocumentData) => boolean): number | null {
   const [count, setCount] = useState<number | null>(null);
   useEffect(() => {
     if (!q) return;
     return onSnapshot(
       q,
-      (snap) => setCount(snap.size),
+      (snap) => setCount(include ? snap.docs.filter((d) => include(d.data())).length : snap.size),
       () => setCount(0),
     );
-  }, [q]);
+  }, [q, include]);
   return count;
 }
+
+/** A cancelled (void) entry also gets a checkOutAt, but the bike wasn't collected. */
+const isReleased = (data: DocumentData) => data.status === "released";
 
 function useLiveSum(q: Query | null): number | null {
   const [sum, setSum] = useState<number | null>(null);
@@ -74,7 +85,7 @@ export function useTodayStats(orgId: string, timeZone: string, uid: string, allM
 
   return {
     broughtIn: useLiveCount(queries.broughtIn),
-    collected: useLiveCount(queries.collected),
+    collected: useLiveCount(queries.collected, isReleased),
     money: useLiveSum(queries.money),
   };
 }

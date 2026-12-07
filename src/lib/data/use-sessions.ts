@@ -32,12 +32,15 @@ function useSessionsQuery(orgId: string, constraints: QueryConstraint[], key: st
   return sessions;
 }
 
-/** Every bike currently inside, newest first. Live. */
+/**
+ * Every bike currently inside, newest first. Live. Includes bikes waiting for
+ * an admin decision (credit/void request): they are still physically inside.
+ */
 export function useParkedSessions(orgId: string) {
   return useSessionsQuery(
     orgId,
-    [where("status", "==", "parked"), orderBy("checkInAt", "desc")],
-    "parked",
+    [where("status", "in", ["parked", "pending_approval"]), orderBy("checkInAt", "desc")],
+    "inside",
   );
 }
 
