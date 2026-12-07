@@ -79,14 +79,17 @@ export function authErrorMessage(error: unknown): string {
       case "auth/user-disabled":
         return "This account has been disabled. Contact your admin.";
       case "auth/operation-not-allowed":
-        return "Email/password sign-in is not turned on in Firebase yet.";
+        return "This sign-in method is not turned on in Firebase yet (Authentication → Sign-in method).";
       case "auth/popup-closed-by-user":
       case "auth/cancelled-popup-request":
         return "Google sign-in was cancelled.";
       case "auth/account-exists-with-different-credential":
         return "This email already uses a password. Sign in with email and password instead.";
-      case "auth/unauthorized-domain":
-        return "This website isn't allowed to use Google sign-in yet (add it under Authentication → Settings → Authorized domains).";
+      case "auth/unauthorized-domain": {
+        const host =
+          typeof window === "undefined" ? "this website" : `"${window.location.hostname}"`;
+        return `Google sign-in isn't allowed on ${host} yet. Add ${host} under Authentication → Settings → Authorized domains in Firebase, or open the app at localhost.`;
+      }
       case "permission-denied":
         return "You don't have permission to do that.";
       case "unavailable":
