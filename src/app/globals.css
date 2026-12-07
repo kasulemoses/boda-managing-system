@@ -2,43 +2,25 @@
 
 /*
  * ParkEzzy design tokens.
- * Brand: deep green (trust, "go") with amber accent (boda/road safety).
- * Dark mode follows the phone setting — useful for night-shift staff.
+ * Clean white surfaces with a confident blue brand colour; amber stays as the
+ * warning accent and red for danger, so alerts still stand out.
  */
 :root {
-  --background: #f6f7f5;
+  color-scheme: light;
+  --background: #ffffff;
   --surface: #ffffff;
-  --surface-muted: #eef1ec;
-  --foreground: #15201a;
-  --muted: #5b6b61;
-  --border: #dce3dd;
-  --brand: #0f7a45;
-  --brand-strong: #0b5f36;
-  --brand-soft: #e3f3ea;
+  --surface-muted: #f2f6fc;
+  --foreground: #0f1b2d;
+  --muted: #5a6a80;
+  --border: #dbe4f0;
+  --brand: #1f6feb;
+  --brand-strong: #1554c0;
+  --brand-soft: #e7f0fe;
   --brand-foreground: #ffffff;
   --accent: #f5a524;
   --danger: #c62828;
   --danger-soft: #fdecec;
   --warning-soft: #fff4dc;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0d1410;
-    --surface: #141e18;
-    --surface-muted: #1b2820;
-    --foreground: #e8efe9;
-    --muted: #9aab9f;
-    --border: #26362c;
-    --brand: #23a565;
-    --brand-strong: #39c07c;
-    --brand-soft: #143222;
-    --brand-foreground: #04140b;
-    --accent: #f7b544;
-    --danger: #ef5350;
-    --danger-soft: #3a1717;
-    --warning-soft: #3a2c10;
-  }
 }
 
 @theme inline {
