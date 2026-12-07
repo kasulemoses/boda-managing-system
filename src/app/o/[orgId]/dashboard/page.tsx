@@ -67,7 +67,9 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto w-full max-w-6xl">
       <title>{`Home · ${org.name}`}</title>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Hello, {firstName}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
+        Hello, {firstName}
+      </h1>
       <p className="mt-1 text-muted">Here&apos;s {org.name} today.</p>
 
       <InstallPrompt />
@@ -75,7 +77,7 @@ export default function DashboardPage() {
       {(pendingApprovals?.length ?? 0) > 0 && (
         <Link
           href={`/o/${org.id}/approvals`}
-          className="mt-6 flex items-center justify-between gap-3 rounded-2xl border border-accent/50 bg-warning-soft p-4 font-semibold"
+          className="mt-6 flex items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-warning-soft px-5 py-4 text-sm font-semibold transition-colors hover:border-accent/60"
         >
           <span>
             {pendingApprovals!.length} request{pendingApprovals!.length === 1 ? "" : "s"} waiting
@@ -87,7 +89,7 @@ export default function DashboardPage() {
 
       <Link
         href={`/o/${org.id}/shift`}
-        className="mt-6 flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4 shadow-sm hover:border-brand"
+        className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-5 py-4 shadow-card transition-[border-color,box-shadow] hover:border-brand/40 hover:shadow-raised"
       >
         <span className="min-w-0">
           <span className="block font-semibold">
@@ -106,22 +108,30 @@ export default function DashboardPage() {
         <span className="shrink-0 font-semibold text-brand">{shift ? "Open →" : "Start →"}</span>
       </Link>
 
-      <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {stats.map(({ label, value, icon: Icon, href }) => {
           const body = (
             <>
-              <Icon className="size-5 text-brand" aria-hidden="true" />
-              <p className="mt-3 text-xl font-bold tabular-nums sm:text-2xl">{value}</p>
-              <p className="text-xs text-muted sm:text-sm">{label}</p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-medium text-muted sm:text-sm">{label}</p>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                  <Icon className="size-4" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-2 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">
+                {value}
+              </p>
             </>
           );
           return href ? (
             <Link
               key={label}
               href={href}
-              className="block rounded-2xl hover:ring-2 hover:ring-brand/40"
+              className="group block rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
-              <Card className="h-full p-4 sm:p-5">{body}</Card>
+              <Card className="h-full p-4 transition-[border-color,box-shadow] group-hover:border-brand/40 group-hover:shadow-raised sm:p-5">
+                {body}
+              </Card>
             </Link>
           ) : (
             <Card key={label} className="p-4 sm:p-5">
@@ -132,7 +142,7 @@ export default function DashboardPage() {
       </div>
 
       {member.role === "admin" && (
-        <Card className="mt-6">
+        <Card className="mt-4">
           <h2 className="font-semibold">Getting started</h2>
           <ul className="mt-4 flex flex-col gap-3">
             {roadmap.map(({ label, done, href }) => (

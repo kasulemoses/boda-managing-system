@@ -52,7 +52,7 @@ export default function ReportsPage() {
   return (
     <div className="mx-auto w-full max-w-6xl">
       <title>{`Reports · ${org.name}`}</title>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Reports</h1>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">Reports</h1>
 
       {/* Filters: one row above everything they control */}
       <div className="mt-4 flex flex-wrap items-end gap-2" role="group" aria-label="Date range">
@@ -187,7 +187,10 @@ function ReportBody({
           ["Credit given", money(report.creditGiven)],
           ["Cash shortages", money(report.shortageTotal)],
         ].map(([label, value]) => (
-          <div key={label} className="rounded-xl bg-surface-muted p-3">
+          <div
+            key={label}
+            className="rounded-xl border border-border bg-surface px-3.5 py-3 shadow-card"
+          >
             <p className="text-xs text-muted">{label}</p>
             <p className="font-semibold tabular-nums">{value}</p>
           </div>

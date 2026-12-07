@@ -22,7 +22,7 @@ export default function ShiftsReportPage() {
   return (
     <div className="mx-auto w-full max-w-4xl">
       <title>{`Shifts · ${org.name}`}</title>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Staff shifts</h1>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">Staff shifts</h1>
       <p className="mt-1 text-muted">
         The last 30 shifts. Shortages:{" "}
         <strong className={totalShort < 0 ? "text-danger" : undefined}>

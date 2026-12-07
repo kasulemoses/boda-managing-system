@@ -94,7 +94,7 @@ export default function NewRiderPage() {
         <ArrowLeft className="size-4" aria-hidden="true" />
         Riders
       </Link>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Add a rider</h1>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">Add a rider</h1>
       <p className="mt-1 text-muted">Only name and phone are required. Add more any time.</p>
 
       <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-6" noValidate>

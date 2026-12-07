@@ -30,7 +30,7 @@ export default function StartPage() {
       <Logo className="text-xl" />
       {isOrphanStaff ? (
         <>
-          <h1 className="text-2xl font-bold tracking-tight">No active parking</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">No active parking</h1>
           <p className="text-muted">
             Your account isn&apos;t active at any parking. Ask your admin to enable you.
           </p>

@@ -8,11 +8,14 @@
 :root {
   color-scheme: light;
   --background: #ffffff;
+  /* App canvas behind cards: a whisper of blue-grey so white cards lift off it. */
+  --canvas: #f6f8fb;
   --surface: #ffffff;
-  --surface-muted: #f2f6fc;
+  --surface-muted: #f1f4f9;
   --foreground: #0f1b2d;
   --muted: #5a6a80;
-  --border: #dbe4f0;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
   --brand: #1f6feb;
   --brand-strong: #1554c0;
   --brand-soft: #e7f0fe;
@@ -25,6 +28,8 @@
 
 @theme inline {
   --color-background: var(--background);
+  --color-canvas: var(--canvas);
+  --color-border-strong: var(--border-strong);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
   --color-foreground: var(--foreground);
@@ -40,10 +45,19 @@
   --color-warning-soft: var(--warning-soft);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  /* Soft, layered elevation (no heavy drop shadows). */
+  --shadow-card: 0 1px 2px rgb(15 27 45 / 0.04), 0 1px 3px rgb(15 27 45 / 0.04);
+  --shadow-raised: 0 2px 4px rgb(15 27 45 / 0.04), 0 8px 24px -6px rgb(15 27 45 / 0.1);
+  --shadow-button: 0 1px 2px rgb(15 27 45 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.12);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgb(31 111 235 / 0.18);
 }

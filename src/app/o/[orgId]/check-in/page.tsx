@@ -71,7 +71,7 @@ export default function CheckInPage() {
   return (
     <div className="mx-auto w-full max-w-2xl">
       <title>{`Bring in · ${org.name}`}</title>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Bring a bike in</h1>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">Bring a bike in</h1>
       <ShiftGate>
         {(shift) =>
           lookup ? (
@@ -151,7 +151,7 @@ function PlateStep({ onFound }: { onFound: (lookup: Lookup) => void }) {
           autoCapitalize="characters"
           spellCheck={false}
           aria-invalid={error ? true : undefined}
-          className="mt-2 min-h-16 w-full rounded-xl border border-border bg-surface px-4 text-center font-mono text-3xl font-bold tracking-wider uppercase focus:border-brand focus:ring-2 focus:ring-brand/25 focus:outline-none"
+          className="mt-2 min-h-16 w-full rounded-xl border border-border bg-surface px-4 text-center font-mono text-3xl font-bold tracking-wider uppercase shadow-card transition-[border-color,box-shadow] placeholder:text-muted/35 hover:border-border-strong focus:border-brand focus:ring-4 focus:ring-brand/15 focus:outline-none"
         />
         {error && <p className="mt-2 text-sm text-danger">{error}</p>}
         <Button type="submit" size="lg" fullWidth className="mt-4" disabled={pending}>

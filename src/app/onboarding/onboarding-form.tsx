@@ -64,7 +64,7 @@ export function OnboardingForm() {
 
   return (
     <Card className="p-5 sm:p-6">
-      <h1 className="text-2xl font-bold tracking-tight">Tell us about your parking</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Tell us about your parking</h1>
       <p className="mt-1 text-sm text-muted">
         You can change all of this later in Settings. Prices are set in the next step.
       </p>

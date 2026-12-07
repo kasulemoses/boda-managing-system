@@ -41,7 +41,7 @@ export default function RatesPage() {
         <ArrowLeft className="size-4" aria-hidden="true" />
         Settings
       </Link>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Prices</h1>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">Prices</h1>
       <p className="mt-1 text-muted">
         Set what each vehicle type pays. Changes apply to bikes brought in after you save; bikes
         already inside keep the price they came in with.

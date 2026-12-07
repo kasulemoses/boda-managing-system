@@ -20,7 +20,7 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto w-full max-w-4xl">
       <title>{`Settings · ${org.name}`}</title>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Settings</h1>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">Settings</h1>
 
       <div className="mt-6 grid gap-3 sm:grid-cols-2">
         {[
@@ -40,7 +40,7 @@ export default function SettingsPage() {
           <Link
             key={href}
             href={href}
-            className="flex min-h-16 items-center gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm hover:border-brand"
+            className="flex min-h-16 items-center gap-4 rounded-2xl border border-border bg-surface p-5 shadow-card transition-[border-color,box-shadow] hover:border-brand/40 hover:shadow-raised"
           >
             <Icon className="size-6 shrink-0 text-brand" aria-hidden="true" />
             <span className="min-w-0 flex-1">
@@ -54,7 +54,7 @@ export default function SettingsPage() {
 
       <Link
         href={`/o/${org.id}/settings/rates`}
-        className="mt-3 flex min-h-16 items-center gap-4 rounded-2xl border border-border bg-surface p-5 shadow-sm hover:border-brand"
+        className="mt-3 flex min-h-16 items-center gap-4 rounded-2xl border border-border bg-surface p-5 shadow-card transition-[border-color,box-shadow] hover:border-brand/40 hover:shadow-raised"
       >
         <Tag className="size-6 shrink-0 text-brand" aria-hidden="true" />
         <span className="min-w-0 flex-1">

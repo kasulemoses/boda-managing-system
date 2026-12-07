@@ -23,7 +23,9 @@ export default function RidersPage() {
       <title>{`Riders · ${org.name}`}</title>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Riders & bikes</h1>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
+            Riders & bikes
+          </h1>
           <p className="mt-1 text-muted">Find a rider by name or phone, or a bike by its plate.</p>
         </div>
         <ButtonLink href={`${base}/customers/new`}>

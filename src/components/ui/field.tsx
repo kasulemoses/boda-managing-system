@@ -27,9 +27,9 @@ export function Field({ label, hint, error, className, id, required, ...props }:
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         className={cn(
-          "min-h-12 rounded-xl border bg-surface px-3.5 text-base text-foreground placeholder:text-muted/70",
-          "focus:border-brand focus:ring-2 focus:ring-brand/25 focus:outline-none",
-          error ? "border-danger" : "border-border",
+          "min-h-12 rounded-xl border bg-surface px-3.5 text-base text-foreground shadow-card transition-[border-color,box-shadow] placeholder:text-muted/60",
+          "hover:border-border-strong focus:border-brand focus:ring-4 focus:ring-brand/15 focus:outline-none",
+          error ? "border-danger focus:border-danger focus:ring-danger/15" : "border-border",
           className,
         )}
         {...props}

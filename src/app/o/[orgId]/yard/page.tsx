@@ -49,7 +49,7 @@ export default function YardPage() {
       <title>{`In yard · ${org.name}`}</title>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">In the yard</h1>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">In the yard</h1>
           <p className="mt-1 text-muted" aria-live="polite">
             {sessions === null
               ? "Loading…"

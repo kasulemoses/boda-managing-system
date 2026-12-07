@@ -67,7 +67,7 @@ export function LoginForm() {
 
   return (
     <Card className="p-5 sm:p-6">
-      <h1 className="text-2xl font-bold tracking-tight">
+      <h1 className="text-2xl font-semibold tracking-tight">
         {isSignup ? "Set up your parking" : "Welcome back"}
       </h1>
       <p className="mt-1 text-sm text-muted">

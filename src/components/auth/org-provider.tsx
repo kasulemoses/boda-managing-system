@@ -86,7 +86,7 @@ function NoAccess({ disabled }: { disabled: boolean }) {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 px-5 py-16 text-center">
       <Logo className="text-xl" />
-      <h1 className="text-2xl font-bold tracking-tight">
+      <h1 className="text-2xl font-semibold tracking-tight">
         {disabled ? "Your account is disabled" : "No access to this parking"}
       </h1>
       <p className="text-muted">

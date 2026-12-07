@@ -21,7 +21,7 @@ export default function ApprovalsPage() {
   return (
     <div className="mx-auto w-full max-w-3xl">
       <title>{`Approvals · ${org.name}`}</title>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Approvals</h1>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">Approvals</h1>
       <p className="mt-1 text-muted">
         Staff requests waiting for you. Open one to approve or reject it.
       </p>

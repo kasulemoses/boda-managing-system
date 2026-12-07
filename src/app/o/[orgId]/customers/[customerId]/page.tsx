@@ -114,7 +114,9 @@ export default function RiderPage({ params }: PageProps<"/o/[orgId]/customers/[c
             zoomable
           />
           <div className="min-w-0">
-            <h1 className="truncate text-2xl font-bold tracking-tight sm:text-3xl">{rider.name}</h1>
+            <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
+              {rider.name}
+            </h1>
             <a
               href={`tel:+${rider.phone}`}
               className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-brand hover:underline"

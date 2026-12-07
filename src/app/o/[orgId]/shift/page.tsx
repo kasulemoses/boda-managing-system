@@ -29,7 +29,7 @@ export default function ShiftPage() {
     <div className="mx-auto w-full max-w-3xl">
       <title>{`My shift · ${org.name}`}</title>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">My shift</h1>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">My shift</h1>
         {can("reports.view") && (
           <Link href={`/o/${org.id}/shifts`} className="text-sm font-semibold text-brand">
             All staff shifts →

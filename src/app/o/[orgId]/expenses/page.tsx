@@ -46,7 +46,7 @@ export default function ExpensesPage() {
   return (
     <div className="mx-auto w-full max-w-3xl">
       <title>{`Expenses · ${org.name}`}</title>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Expenses</h1>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">Expenses</h1>
       <p className="mt-1 text-muted">
         Money paid out. Expenses paid from the till are subtracted from your expected cash at
         cash-up.

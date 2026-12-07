@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 export function Card({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
-      className={cn("rounded-2xl border border-border bg-surface p-5 shadow-sm", className)}
+      className={cn("rounded-2xl border border-border bg-surface p-5 shadow-card", className)}
       {...props}
     />
   );
@@ -18,12 +18,15 @@ export function Alert({
   children: ReactNode;
 }) {
   const tones = {
-    danger: "bg-danger-soft text-danger border-danger/30",
-    warning: "bg-warning-soft text-foreground border-accent/40",
-    info: "bg-brand-soft text-foreground border-brand/30",
+    danger: "bg-danger-soft text-danger border-danger/20",
+    warning: "bg-warning-soft text-foreground border-accent/30",
+    info: "bg-brand-soft text-foreground border-brand/20",
   };
   return (
-    <div role="alert" className={cn("rounded-xl border px-4 py-3 text-sm", tones[tone])}>
+    <div
+      role="alert"
+      className={cn("rounded-xl border px-4 py-3 text-sm leading-relaxed", tones[tone])}
+    >
       {children}
     </div>
   );

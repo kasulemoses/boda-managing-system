@@ -17,9 +17,9 @@ export function Select({ label, hint, error, className, id, children, ...props }
         id={selectId}
         aria-invalid={error ? true : undefined}
         className={cn(
-          "min-h-12 rounded-xl border bg-surface px-3 text-base text-foreground",
-          "focus:border-brand focus:ring-2 focus:ring-brand/25 focus:outline-none",
-          error ? "border-danger" : "border-border",
+          "min-h-12 rounded-xl border bg-surface px-3 text-base text-foreground shadow-card transition-[border-color,box-shadow]",
+          "hover:border-border-strong focus:border-brand focus:ring-4 focus:ring-brand/15 focus:outline-none",
+          error ? "border-danger focus:border-danger focus:ring-danger/15" : "border-border",
           className,
         )}
         {...props}
